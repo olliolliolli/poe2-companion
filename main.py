@@ -156,6 +156,7 @@ class Plugin:
         st = self._ovl_settings()
         st["running"] = bool(getattr(self, "ovl", None))
         st["perf"] = await _run(self._perf_overlay_on)
+        st["r4"] = bool((await _run(self._item_settings)).get("r4"))
         return _ok(**st)
 
     async def set_overlay(self, key, value):
@@ -301,6 +302,7 @@ class Plugin:
     async def item_settings(self):
         st = self._item_settings()
         st.pop("l4_backup", None)
+        st.pop("r4_backup", None)
         st["last"] = getattr(self, "last_item", None)
         st["last_price"] = getattr(self, "last_price", None)
         st.setdefault("price", True)
@@ -336,6 +338,98 @@ class Plugin:
         if not bound:
             st.pop("l4_backup", None)
         P.save_json(os.path.join(P.DATA, "items.json"), st)
+        return _ok()
+
+    # ---------------- R4 → оверлей увімк./вимк. (Steam Input: R4 → Pause; keywatch.py бачить Pause пасивно)
+
+    async def _key_loop(self):
+        script = os.path.join(os.path.dirname(P.__file__), "keywatch.py")
+        self.key_fails = 0
+        while True:
+            try:
+                st = await _run(self._item_settings)
+                want = bool(st.get("r4")) and await _run(P.game_running)
+                proc = getattr(self, "keyw", None)
+                if want and proc is None:
+                    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
+                    try:
+                        disp = sorted(":" + f[1:] for f in os.listdir("/tmp/.X11-unix") if f[1:].isdigit())
+                    except OSError:
+                        disp = []
+                    self.keyw = await asyncio.create_subprocess_exec(
+                        "/usr/bin/python3", "-I", script, "Pause", *(disp or [":0", ":1"]),
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, env=env)
+                    asyncio.get_event_loop().create_task(self._key_read(self.keyw))
+                elif not want and proc is not None:
+                    self._key_stop()
+            except Exception as e:  # noqa: BLE001
+                decky.logger.warning(f"сторож R4: {e!r}")
+            await asyncio.sleep(min(60, 5 * (1 + getattr(self, "key_fails", 0))))
+
+    def _key_stop(self):
+        proc, self.keyw = getattr(self, "keyw", None), None
+        if proc is not None and proc.returncode is None:
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                pass
+
+    async def _key_read(self, proc):
+        try:
+            while True:
+                line = await proc.stdout.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if "key" in msg:
+                    await self._r4_toggle()
+                elif msg.get("ready"):
+                    self.key_fails = 0
+                elif msg.get("error"):
+                    decky.logger.warning(f"сторож R4: {msg['error']}")
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"сторож R4 (читання): {e!r}")
+        finally:
+            if proc.returncode is None:
+                try:
+                    proc.terminate()
+                except ProcessLookupError:
+                    pass
+            else:
+                self.key_fails = getattr(self, "key_fails", 0) + 1
+                decky.logger.info(f"сторож R4 завершився з кодом {proc.returncode}")
+            if getattr(self, "keyw", None) is proc:
+                self.keyw = None
+
+    async def _r4_toggle(self):
+        now = time.monotonic()
+        if now - getattr(self, "r4_t", 0.0) < 0.6:
+            return
+        self.r4_t = now
+        on = not bool((await _run(self._ovl_settings)).get("enabled"))
+        res = await self.set_overlay("enabled", on)       # зберігає overlay.json і будить _ovl_loop
+        if res.get("ok"):
+            decky.logger.info(f"R4: оверлей {'увімкнено' if on else 'вимкнено'}")
+            await decky.emit("p2c_ovl", {"enabled": on})
+
+    async def r4_backup(self, data=None):
+        """Резервна копія прив'язки R4 до нашої зміни (для «Прибрати»)."""
+        st = await _run(self._item_settings)
+        if data is not None:
+            if not st.get("r4_backup"):
+                st["r4_backup"] = data
+            await _run(P.save_json, os.path.join(P.DATA, "items.json"), st)
+        return _ok(backup=st.get("r4_backup"))
+
+    async def r4_set_state(self, bound):
+        st = await _run(self._item_settings)
+        st["r4"] = bool(bound)
+        if not bound:
+            st.pop("r4_backup", None)
+        await _run(P.save_json, os.path.join(P.DATA, "items.json"), st)
         return _ok()
 
     def _active_build(self, char):
@@ -501,6 +595,8 @@ class Plugin:
         self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
         self.ovl = None
         self.ovl_task = asyncio.get_event_loop().create_task(self._ovl_loop())
+        self.keyw = None
+        self.key_task = asyncio.get_event_loop().create_task(self._key_loop())
         try:
             r = await _run(P.migrate_filter_name)
             if r and r not in ("later", "renamed"):
@@ -539,7 +635,8 @@ class Plugin:
         return _ok(lang=code)
 
     async def _unload(self):
-        for name in ("clip_task", "ovl_task"):
+        self._key_stop()
+        for name in ("clip_task", "ovl_task", "key_task"):
             t = getattr(self, name, None)
             if t:
                 t.cancel()

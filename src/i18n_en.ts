@@ -215,6 +215,18 @@ const EN: Record<string, string> = {
   "Оновити до {v}": "Update to {v}",
   "Перевірити оновлення": "Check for updates",
   "· найновіша": "· latest",
+  "R4 не знайдено в розкладці PoE2": "R4 not found in the PoE2 layout",
+  "R4 у розкладці PoE2 порожній — прив'яжи вручну: R4 → Pause": "R4 in the PoE2 layout is empty — bind it manually: R4 → Pause",
+  "R4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: R4 → Pause": "R4 in your PoE2 layout is set up in a custom way — leaving it alone. Bind it manually: R4 → Pause",
+  "Не вдалося зберегти резервну копію R4 — нічого не змінював": "Could not save an R4 backup — nothing was changed",
+  "R4 повернуто": "R4 restored",
+  "R4 перемикає оверлей": "R4 toggles the overlay",
+  "У грі натисни R4 — оверлей сховається або з'явиться": "In game, press R4 to hide or show the overlay",
+  "R4 вмикає й вимикає оверлей у грі. Що було на R4 раніше (зараз — кнопка A), плагін збереже й поверне кнопкою «Прибрати прив'язку R4».": "R4 turns the overlay on and off in game. Whatever R4 did before (now the A button) is saved and restored with “Remove R4 binding”.",
+  "Прибрати прив'язку R4": "Remove R4 binding",
+  "Налаштувати R4 для оверлею": "Set up R4 for the overlay",
+  "Оверлей увімкнено": "Overlay on",
+  "Оверлей вимкнено": "Overlay off",
 };
 
 export default EN;
