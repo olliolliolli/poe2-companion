@@ -1206,7 +1206,8 @@ const verdictOf = (r: ItemRes) => {
   return v ? t(v) : r.verdict;
 };
 type PriceRes = { ok: boolean; title?: string; text: string; detail?: string; url?: string; total?: number; source?: string; wait?: number };
-type ItemSt = { enabled?: boolean; r3?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
+type ItemSt = { enabled?: boolean; r3?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number;
+  r3_state?: { pads: number; pob: string; last?: { t: number; msg: string } | null } };
 const setPriceCheck = callable<[boolean], Res<{ price: boolean }>>("set_price_check");
 const setR3Compare = callable<[boolean], Res<{ r3: boolean }>>("set_r3_compare");
 const itemSettings = callable<[], Res<ItemSt>>("item_settings");
@@ -1394,6 +1395,21 @@ function ItemsTab() {
           onChange={(v) => run(async () => { await setR3Compare(v); })}
         />
       </PanelSectionRow>
+      {(st?.r3 ?? true) && st?.r3_state && (
+        <PanelSectionRow>
+          <div style={{ ...muted, marginTop: 2 }}>
+            {t("Геймпад: {p} · PoB: {b}", {
+              p: st.r3_state.pads ? t("слухаю") : t("гра не запущена"),
+              b: st.r3_state.pob === "ready" ? t("готовий") : st.r3_state.pob === "off" ? t("недоступний") : t("запускається"),
+            })}
+            {st.r3_state.last && (
+              <div>
+                {t("Останнє R3 ({time}): {msg}", { time: new Date(st.r3_state.last.t * 1000).toLocaleTimeString(LANG === "uk" ? "uk-UA" : "en-GB"), msg: st.r3_state.last.msg })}
+              </div>
+            )}
+          </div>
+        </PanelSectionRow>
+      )}
       <PanelSectionRow>
         <div style={{ ...muted, marginTop: 2 }}>
           {t("У грі наведи на предмет і натисни R3 — гра покаже порівняння, а внизу екрана плагін напише, чи краще він за надітий і на скільки (розрахунок Path of Building).")}

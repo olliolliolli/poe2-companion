@@ -207,6 +207,13 @@ const EN: Record<string, string> = {
   "≈ Бокова зміна": "≈ Sidegrade",
   "✗ Гірше": "✗ Worse",
   "🔍 Порівняння": "🔍 Comparison",
+  "Геймпад: {p} · PoB: {b}": "Gamepad: {p} · PoB: {b}",
+  "слухаю": "listening",
+  "гра не запущена": "game not running",
+  "готовий": "ready",
+  "недоступний": "unavailable",
+  "запускається": "starting",
+  "Останнє R3 ({time}): {msg}": "Last R3 ({time}): {msg}",
 };
 
 export default EN;
