@@ -145,4 +145,7 @@ EN = {
     "Не страшно для білда: ": "Harmless for your build: ",
     "Для твого білда: ": "For your build: ",
     "Залежить від білда: ": "Depends on the build: ",
+    "Замість: {eq}": "Instead of: {eq}",
+    "Надітий предмет не розпізнано": "Equipped item not recognized",
+    "Розрахунок Path of Building ще недоступний": "Path of Building calculation is not available yet",
 }
