@@ -7,7 +7,7 @@ const EN: Record<string, string> = {
   "«{name}» — без змін, у тебе найновіша версія. ": "“{name}” — no changes, you have the latest version.",
   "Старі етапи лишились у грі: {n} — видали їх у «Білди в грі». ": "Old stages are still in the game: {n} — delete them in “Builds in game”.",
   "фільтр {f} — у грі: {cmd}": "filter {f} — in game: {cmd}",
-  "{n} у Build Planner. ": "{n} in Build Planner.",
+  "{n} у Build Planner. ": "{n} in Build Planner. ",
   "{n} білда → Build Planner": "{n} of the build → Build Planner",
   "PoE2 Companion: не вдалося встановити": "PoE2 Companion: install failed",
   "Встановлено з Downloads": "Installed from Downloads",
