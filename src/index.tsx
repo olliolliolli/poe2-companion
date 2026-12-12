@@ -12,6 +12,7 @@ import {
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FButton } from "./fbutton";
+import { LANG, t } from "./i18n";
 import bannerUrl from "../assets/banner.jpg";
 import iconUrl from "../assets/icon.jpg";
 import titleUrl from "../assets/title.png";
@@ -1599,6 +1600,7 @@ const onPrice = (r: PriceRes) =>
   toaster.toast({ title: `💰 ${r.title ?? ""}: ${r.text}`, body: r.detail ?? (r.ok ? "" : "Ціну не визначено"), duration: 7000 });
 
 export default definePlugin(() => {
+  callable<[string], Res<{ lang: string }>>("set_lang")(LANG).catch(() => undefined);
   if (!stageTimer) stageTimer = window.setInterval(stageWatch, 15000);
   addEventListener<[ItemRes]>("p2c_item", onItem);
   addEventListener<[PriceRes]>("p2c_price", onPrice);
