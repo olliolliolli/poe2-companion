@@ -1200,16 +1200,13 @@ function PricesTab() {
 
 type ItemRes = { verdict: "good" | "ok" | "no" | "gem" | "unknown"; title: string; lines: string[]; slot?: string; build?: string; t?: number; kind?: string };
 const MAP_VERDICT: Record<string, string> = { good: "✅ Безпечна мапа", ok: "🟡 Обережно", no: "⛔ Небезпечна мапа" };
-const CMP_VERDICT: Record<string, string> = { good: "✓ Краще", ok: "≈ Бокова зміна", no: "✗ Гірше", unknown: "🔍 Порівняння" };
 const verdictOf = (r: ItemRes) => {
-  const v = r.kind === "waystone" ? MAP_VERDICT[r.verdict] : r.kind === "compare" ? CMP_VERDICT[r.verdict] : VERDICT[r.verdict];
+  const v = r.kind === "waystone" ? MAP_VERDICT[r.verdict] : VERDICT[r.verdict];
   return v ? t(v) : r.verdict;
 };
 type PriceRes = { ok: boolean; title?: string; text: string; detail?: string; url?: string; total?: number; source?: string; wait?: number };
-type ItemSt = { enabled?: boolean; r3?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number;
-  r3_state?: { pads: number; pob: string; last?: { t: number; msg: string } | null } };
+type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
 const setPriceCheck = callable<[boolean], Res<{ price: boolean }>>("set_price_check");
-const setR3Compare = callable<[boolean], Res<{ r3: boolean }>>("set_r3_compare");
 const itemSettings = callable<[], Res<ItemSt>>("item_settings");
 const setItemCompare = callable<[boolean], Res<{ enabled: boolean }>>("set_item_compare");
 const l4Backup = callable<[unknown], Res<{ backup: any }>>("l4_backup");
@@ -1352,12 +1349,12 @@ function ItemsTab() {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{t("Оцінка предметів: білд і ціна · експеримент")}</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{t("Ціна предметів і вейстоуни")}</div>
           <div style={{ marginTop: 4 }}>
-            {t("У грі наведи на предмет і натисни")} <b>L4</b> {t("— поверх гри з'являться дві підказки: чи радить його автор білда (база, моди, рівень) і приблизна ціна (рідкісні — схожі на ринку pathofexile.com, унікальні й валюта — poe.ninja).")} {t("Це порівняння з порадами автора білда, а не точний розрахунок, як у Path of Building. Якщо після L4 гра перемикається на мишу й назад — напиши, це перевіряємо.")}
+            {t("У грі наведи на предмет і натисни")} <b>L4</b> {t("— плагін покаже приблизну ціну (рідкісні — схожі на ринку pathofexile.com, унікальні й валюта — poe.ninja), а для вейстоуна — небезпечні моди під твій білд.")}
           </div>
           <div style={{ ...muted, marginTop: 4 }}>
-            {t("L4: {s} · порівняння {c}", { s: st?.l4 ? t("прив'язано до Ctrl+C ✓") : t("ще не прив'язано"), c: st?.enabled ? t("увімкнено") : t("вимкнено") })}
+            {t("L4: {s}", { s: st?.l4 ? t("прив'язано до Ctrl+C ✓") : t("ще не прив'язано") })}
             {st?.watching ? t(" · стежу за буфером") : ""}
           </div>
         </Card>
@@ -1377,43 +1374,14 @@ function ItemsTab() {
             })
           }
         >
-          {busy ? t("Налаштовую…") : st?.l4 ? t("Прибрати прив'язку L4") : t("Налаштувати L4 для порівняння")}
+          {busy ? t("Налаштовую…") : st?.l4 ? t("Прибрати прив'язку L4") : t("Налаштувати L4")}
         </FButton>
       </PanelSectionRow>
       <PanelSectionRow>
         <div style={{ ...muted, marginBottom: 2 }}>{t("Ціни — для ліги «{l}» (софткор); для HC і SSF поки не рахуються окремо.", { l: "Conquerors of Wraeclast" })}</div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <FButton style={btn} onClick={() => run(async () => { await setItemCompare(!st?.enabled); })}>
-          {st?.enabled ? t("Вимкнути порівняння") : t("Увімкнути порівняння")}
-        </FButton>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <PToggle
-          label={t("Порівняння з надітим на R3")}
-          checked={st?.r3 ?? true}
-          onChange={(v) => run(async () => { await setR3Compare(v); })}
-        />
-      </PanelSectionRow>
-      {(st?.r3 ?? true) && st?.r3_state && (
-        <PanelSectionRow>
-          <div style={{ ...muted, marginTop: 2 }}>
-            {t("Геймпад: {p} · PoB: {b}", {
-              p: st.r3_state.pads ? t("слухаю") : t("гра не запущена"),
-              b: st.r3_state.pob === "ready" ? t("готовий") : st.r3_state.pob === "off" ? t("недоступний") : t("запускається"),
-            })}
-            {st.r3_state.last && (
-              <div>
-                {t("Останнє R3 ({time}): {msg}", { time: new Date(st.r3_state.last.t * 1000).toLocaleTimeString(LANG === "uk" ? "uk-UA" : "en-GB"), msg: st.r3_state.last.msg })}
-              </div>
-            )}
-          </div>
-        </PanelSectionRow>
-      )}
-      <PanelSectionRow>
-        <div style={{ ...muted, marginTop: 2 }}>
-          {t("У грі наведи на предмет і натисни R3 — гра покаже порівняння, а внизу екрана плагін напише, чи краще він за надітий і на скільки (розрахунок Path of Building).")}
-        </div>
+        <PToggle label={t("Оцінка на L4")} checked={!!st?.enabled} onChange={(v) => run(async () => { await setItemCompare(v); })} />
       </PanelSectionRow>
       <PanelSectionRow>
         <PToggle
@@ -1450,7 +1418,7 @@ function ItemsTab() {
       {last ? (
         <>
           <PanelSectionRow>
-            <H top={10}>{t("Останній предмет")}</H>
+            <H top={10}>{t("Останній вейстоун")}</H>
           </PanelSectionRow>
           <PanelSectionRow>
             <Card>
@@ -1462,17 +1430,17 @@ function ItemsTab() {
                   {x}
                 </div>
               ))}
-              {last.build && <div style={{ ...muted, marginTop: 4 }}>{t("Порівняно з: {b}", { b: last.build })}</div>}
+              {last.build && <div style={{ ...muted, marginTop: 4 }}>{t("Білд: {b}", { b: last.build })}</div>}
             </Card>
           </PanelSectionRow>
         </>
-      ) : (
+      ) : !st?.last_price ? (
         <PanelSectionRow>
           <div style={{ ...muted, marginTop: 6 }}>
-            {t("Ще жодного предмета. Якщо після L4 нічого не з'являється — гра в режимі геймпада може не копіювати предмет; напиши, перевіримо.")}
+            {t("Ще жодного предмета. Наведи на предмет у грі й натисни L4.")}
           </div>
         </PanelSectionRow>
-      )}
+      ) : null}
     </>
   );
 }
