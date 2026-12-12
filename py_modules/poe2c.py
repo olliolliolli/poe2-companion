@@ -257,6 +257,10 @@ def install_filter(strictness, style, docs=None):
     first = not os.path.isfile(dest)
     atomic_write(dest, data)
     st = {"tag": tag, "strictness": strictness, "style": style, "t": int(time.time()), "path": dest}
+    old = load_json(os.path.join(DATA, "filter.json"), {}) or {}
+    for k in ("custom", "last_author"):
+        if old.get(k):
+            st[k] = old[k]
     save_json(os.path.join(DATA, "filter.json"), st)
     return {**st, "first": first}
 
@@ -341,7 +345,9 @@ def filter_status(docs=None):
     run = game_running()
     st["running"] = bool(run)
     sel = st["game"]["selected"].lower()
+    custom = ((st.get("custom") or {}).get("name") or "").lower()
     st["active"] = sel == (FILTER_NAME + ".filter").lower()
+    st["custom_active"] = bool(custom) and sel == custom + ".filter"
     try:
         ft = os.path.getmtime(os.path.join(docs, FILTER_NAME + ".filter")) if docs else None
     except OSError:
@@ -482,9 +488,15 @@ def _in_downloads(path):
     return p
 
 
-def _zip_builds(path):
-    """[(ім'я, bytes)] — лише .build із ZIP, без шляхів усередині, з обмеженнями розміру й кількості."""
+MAX_ZIP = 4 << 20          # справжній ZIP Mobalytics — кілька КБ; великі архіви (MAKO тощо) не відкриваємо
+
+
+def _zip_builds(path, read=True):
+    """[(ім'я, bytes|None)] — лише .build із ZIP, без шляхів усередині, з обмеженнями розміру й кількості."""
     out = []
+    if os.path.getsize(path) > MAX_ZIP:
+        return out
+    total = 0
     with zipfile.ZipFile(path) as z:
         infos = [i for i in z.infolist() if not i.is_dir()]
         if len(infos) > MAX_ZIP_ENTRIES:
@@ -492,6 +504,12 @@ def _zip_builds(path):
         for i in infos:
             name = os.path.basename(i.filename.replace("\\", "/"))
             if not name.lower().endswith(".build") or i.file_size > MAX_BUILD:
+                continue
+            total += i.file_size
+            if total > 16 << 20:
+                raise RuntimeError("ZIP завеликий")
+            if not read:
+                out.append((os.path.splitext(name)[0], None))
                 continue
             with z.open(i) as f:
                 out.append((os.path.splitext(name)[0], f.read(MAX_BUILD + 1)))
@@ -527,7 +545,7 @@ def downloads(home=None, since=0):
         item = {"path": p, "t": t, "kind": ext[1:], "name": os.path.splitext(os.path.basename(p))[0]}
         try:
             if ext == ".zip":
-                bl = _zip_builds(p)
+                bl = _zip_builds(p, read=False)
                 if not bl:
                     continue                      # ZIP без білдів (інші архіви) — не наше
                 item["builds"] = [n for n, _ in bl]
@@ -537,7 +555,7 @@ def downloads(home=None, since=0):
             else:
                 s = _summary(p)
                 item.update(name=s["name"], **({"class": s["class"]} if s.get("class") else {}))
-        except (OSError, zipfile.BadZipFile, RuntimeError):
+        except Exception:  # noqa: BLE001 — битий / недокачаний файл не ламає список
             continue
         out.append(item)
     return sorted(out, key=lambda x: -x["t"])[:30]
@@ -545,6 +563,7 @@ def downloads(home=None, since=0):
 
 def _filter_name(stem, author=""):
     """Ім'я фільтра без пробілів (зручно для /itemfilter): Build-<автор або назва>."""
+    stem = re.sub(r"\s*\(\d+\)$", "", stem)          # «config (1)» — друге завантаження Chromium
     base = author or stem
     if base.lower() in ("config", "filter", "loot filter", "lootfilter"):
         base = "Build"
@@ -553,27 +572,44 @@ def _filter_name(stem, author=""):
 
 
 def import_bundle(paths, docs=None):
-    """Встановити кілька файлів із Downloads разом: білди (у т.ч. з ZIP) і фільтр під білд."""
+    """Встановити кілька файлів із Downloads разом: білди (у т.ч. з ZIP) і фільтр під білд.
+    Битий файл не зупиняє решту; усі оброблені (і невдалі) позначаються, щоб не пропонувати знову."""
     docs = docs or locate()["docs"]
     if not docs:
         raise RuntimeError("спершу один раз запусти PoE2 — гра створить свої теки")
-    builds, filt, author = [], None, ""
+    builds, filt, author, errors = [], None, "", []
     seen = _imported()
-    files = [_in_downloads(p) for p in paths][:10]
+    files = []
+    for p in list(paths)[:MAX_ZIP_ENTRIES]:
+        try:
+            files.append(_in_downloads(p))
+        except RuntimeError as e:
+            errors.append(f"{os.path.basename(p)}: {e}")
     for p in files:
         ext = os.path.splitext(p)[1].lower()
-        if ext == ".zip":
-            for name, raw in _zip_builds(p):
-                b = save_build(raw, name, docs, overwrite=True)
+        try:
+            if ext == ".zip":
+                for name, raw in _zip_builds(p):
+                    b = save_build(raw, name, docs, overwrite=True)
+                    builds.append(b)
+                    author = author or b.get("author", "")
+            elif ext == ".build":
+                with open(p, "rb") as f:
+                    b = save_build(f.read(MAX_BUILD + 1), os.path.splitext(os.path.basename(p))[0], docs, overwrite=True)
                 builds.append(b)
                 author = author or b.get("author", "")
-        elif ext == ".build":
-            with open(p, "rb") as f:
-                b = save_build(f.read(MAX_BUILD + 1), os.path.splitext(os.path.basename(p))[0], docs, overwrite=True)
-            builds.append(b)
-            author = author or b.get("author", "")
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{os.path.basename(p)}: {e}")
+    fpath = os.path.join(DATA, "filter.json")
+    st = load_json(fpath, {}) or {}
+    if author:
+        st["last_author"] = {"name": author, "t": int(time.time())}
+    elif time.time() - (st.get("last_author") or {}).get("t", 0) < 1800:
+        author = st["last_author"]["name"]          # фільтр докачався вже після ZIP білда
     for p in files:
-        if p.lower().endswith(".filter"):
+        if not p.lower().endswith(".filter"):
+            continue
+        try:
             if os.path.getsize(p) > MAX_FILTER or not _filter_info(p):
                 raise RuntimeError("файл не схожий на лут-фільтр")
             with open(p, "rb") as f:
@@ -581,13 +617,19 @@ def import_bundle(paths, docs=None):
             name = _filter_name(os.path.splitext(os.path.basename(p))[0], author)
             atomic_write(os.path.join(docs, name + ".filter"), data)
             filt = name
-            st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
             st["custom"] = {"name": name, "t": int(time.time())}
-            save_json(os.path.join(DATA, "filter.json"), st)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{os.path.basename(p)}: {e}")
+    save_json(fpath, st)
     for p in files:
-        seen[p] = int(os.path.getmtime(p))
+        try:
+            seen[p] = int(os.path.getmtime(p))
+        except OSError:
+            pass
     save_json(os.path.join(DATA, IMPORTED), dict(list(seen.items())[-200:]))
-    return {"builds": builds, "filter": filt, "command": f"/itemfilter {filt}" if filt else ""}
+    if not builds and not filt and errors:
+        raise RuntimeError("; ".join(errors)[:300])
+    return {"builds": builds, "filter": filt, "command": f"/itemfilter {filt}" if filt else "", "errors": errors}
 
 
 def import_download(path, docs=None):

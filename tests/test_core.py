@@ -299,6 +299,50 @@ class CoreTests(unittest.TestCase):
             st = P.filter_status(self.docs)
         self.assertTrue(st["active"] and st["running"] and st["reload_needed"])
 
+    def test_zip_then_filter_separately(self):
+        import zipfile
+        dl = self._dl()
+        z = os.path.join(dl, "b.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("Act 1.build", json.dumps({"name": "Act 1", "author": "Ronarray"}))
+        P.import_bundle([z], self.docs)
+        flt = os.path.join(dl, "config (1).filter")
+        with open(flt, "w") as f:
+            f.write("Show\n")
+        r = P.import_bundle([flt], self.docs)
+        self.assertEqual(r["filter"], "Build-Ronarray")
+        # оновлення NeverSink не губить фільтр під білд
+        with mock.patch.object(P, "fetch_filter", return_value=(b"x", "1.0")):
+            P.install_filter("1-REGULAR", "DEFAULT", self.docs)
+        self.assertEqual(P.load_json(os.path.join(P.DATA, "filter.json"))["custom"]["name"], "Build-Ronarray")
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w") as f:
+            f.write("item_filter=Build-Ronarray.filter\n")
+        with mock.patch.object(P, "game_running", return_value=None), \
+                mock.patch.object(P, "filter_latest", side_effect=RuntimeError("x")):
+            st = P.filter_status(self.docs)
+        self.assertTrue(st["custom_active"])
+        self.assertFalse(st["active"])
+
+    def test_corrupt_zip_does_not_break_list(self):
+        dl = self._dl()
+        with open(os.path.join(dl, "bad.zip"), "wb") as f:
+            f.write(b"PK\x03\x04garbage" * 10)
+        with open(os.path.join(dl, "ok.build"), "w") as f:
+            json.dump({"name": "ok"}, f)
+        self.assertEqual([d["name"] for d in P.downloads()], ["ok"])
+
+    def test_failed_file_not_offered_again(self):
+        dl = self._dl()
+        junk = os.path.join(dl, "junk.build")
+        open(junk, "w").close()
+        good = os.path.join(dl, "good.build")
+        with open(good, "w") as f:
+            json.dump({"name": "good"}, f)
+        r = P.import_bundle([junk, good], self.docs)
+        self.assertEqual(len(r["builds"]), 1)
+        self.assertEqual(len(r["errors"]), 1)
+        self.assertEqual(P.downloads(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

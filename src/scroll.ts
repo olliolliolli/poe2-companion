@@ -85,7 +85,10 @@ export function useGamepadScroll(root: { current: HTMLDivElement | null }, ready
       const doc = el.ownerDocument;
       if (!lastFocus || lastFocus.isConnected || !doc.hasFocus()) return;
       const a = doc.activeElement as HTMLElement | null;
-      if (a && a !== doc.body && a.isConnected) return;
+      if (a && a !== doc.body && a.isConnected) {
+        lastFocus = el.contains(a) ? a : null;      // Steam сам перевів фокус — запам'ятовуємо новий
+        return;
+      }
       lastFocus = null;
       const to = fallback?.() ?? Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).find((x) => x.offsetParent !== null);
       to?.focus();

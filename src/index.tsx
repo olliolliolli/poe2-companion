@@ -23,7 +23,7 @@ type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
 type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string };
 type FilterSt = { installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
   game?: { selected: string; loaded: string }; custom?: { name: string; t: number };
-  running?: boolean; active?: boolean; reload_needed?: boolean };
+  running?: boolean; active?: boolean; custom_active?: boolean; reload_needed?: boolean };
 type Status = { install: string; compat: string; docs: string; client: string; filter: FilterSt; builds: BuildSum[] };
 type Plan = {
   name: string; author: string; link: string; class: string; description: string;
@@ -37,7 +37,7 @@ type Client = {
   found: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
 };
-type Prices = { league: string; primary: string; rates: Record<string, number>; lines: { id: string; name: string; value: number; change: number | null }[] };
+type Prices = { league: string; primary: string; rates: Record<string, number>; t?: number; lines: { id: string; name: string; value: number; change: number | null }[] };
 
 const getStatus = callable<[], Res<Status>>("status");
 const filterOptions = callable<[], Res<{ strictness: string[]; styles: string[]; name: string }>>("filter_options");
@@ -45,7 +45,7 @@ const activateFilter = callable<[string], Res<{ selected: string }>>("activate_f
 const installFilter = callable<[string, string], Res<{ tag: string; first: boolean }>>("install_filter");
 const importBuild = callable<[string], Res<{ build: BuildSum }>>("import_build");
 type DlItem = { path: string; t: number; kind: "zip" | "build" | "filter"; name: string; builds?: string[]; class?: string };
-type Bundle = { builds: BuildSum[]; filter: string | null; command: string };
+type Bundle = { builds: BuildSum[]; filter: string | null; command: string; errors?: string[] };
 const getDownloads = callable<[number], Res<{ files: DlItem[] }>>("downloads");
 const importBundle = callable<[string[]], Res<Bundle>>("import_bundle");
 
@@ -55,37 +55,53 @@ let watchUntil = 0;
 let watchTimer = 0;
 let lastNew = 0;
 let pending: string[] = [];
+let ticking = false;
+const failed = new Set<string>();
 const bundleListeners = new Set<(b: Bundle) => void>();
+
+function stages(n: number) {
+  const m10 = n % 10, m100 = n % 100;
+  const w = m10 === 1 && m100 !== 11 ? "етап" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "етапи" : "етапів";
+  return `${n} ${w}`;
+}
 
 function bundleText(b: Bundle) {
   const n = b.builds.length;
-  return (n ? `${n} етап(и) білда → Build Planner` : "") + (b.filter ? `${n ? "; " : ""}фільтр ${b.filter} — у грі: ${b.command}` : "");
+  return (n ? `${stages(n)} білда → Build Planner` : "") + (b.filter ? `${n ? "; " : ""}фільтр ${b.filter} — у грі: ${b.command}` : "");
 }
 
 async function watchTick() {
-  if (Date.now() > watchUntil) {
-    window.clearInterval(watchTimer);
-    watchTimer = 0;
-    return;
-  }
-  const r = await getDownloads(watchSince).catch(() => null);
-  if (!r || !r.ok) return;
-  const fresh = r.files.map((f) => f.path).filter((x) => !pending.includes(x));
-  if (fresh.length) {
-    pending = pending.concat(fresh);
-    lastNew = Date.now();
-    return;                                 // чекаємо, поки докачаються інші файли (ZIP + фільтр)
-  }
-  if (pending.length && Date.now() - lastNew > 4000) {
-    const paths = pending;
-    pending = [];
-    const b = await importBundle(paths).catch((e) => ({ ok: false as const, error: String(e) }));
-    if (!b.ok) {
-      toast("PoE2 Companion: не вдалося встановити", b.error);
+  if (ticking) return;
+  ticking = true;
+  try {
+    if (Date.now() > watchUntil && !pending.length) {
+      window.clearInterval(watchTimer);
+      watchTimer = 0;
       return;
     }
-    toast("Встановлено з Downloads", bundleText(b));
-    bundleListeners.forEach((f) => f(b));
+    const r = await getDownloads(watchSince).catch(() => null);
+    if (!r || !r.ok) return;
+    const fresh = r.files.map((f) => f.path).filter((x) => !pending.includes(x) && !failed.has(x));
+    if (fresh.length) {
+      pending = pending.concat(fresh);
+      lastNew = Date.now();
+      return;                               // чекаємо, поки докачаються інші файли (ZIP + фільтр)
+    }
+    if (pending.length && Date.now() - lastNew > 4000) {
+      const paths = pending;
+      pending = [];
+      const b = await importBundle(paths).catch((e) => ({ ok: false as const, error: String(e) }));
+      if (!b.ok) {
+        paths.forEach((x) => failed.add(x));
+        if (/запусти PoE2/.test(b.error)) watchUntil = 0;     // далі чекати марно
+        toast("PoE2 Companion: не вдалося встановити", b.error);
+        return;
+      }
+      toast("Встановлено з Downloads", bundleText(b) + (b.errors?.length ? ` (пропущено: ${b.errors.length})` : ""));
+      bundleListeners.forEach((f) => f(b));
+    }
+  } finally {
+    ticking = false;
   }
 }
 
@@ -183,13 +199,20 @@ const primary: React.CSSProperties = {
 const btn: React.CSSProperties = { ...dark, width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
 const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? "весь час" : x[1] >= 100 ? `з ${x[0]} рівня` : `рівні ${x[0]}–${x[1]}`);
 
-// Focusable додає клас gpfocus, але QAM не має для нього стилю — без цього фокус невидимий
-const FOCUS_CSS = `.p2c-row{border-radius:3px;outline:2px solid transparent;outline-offset:-2px;transition:background .08s}
-.p2c-row.gpfocus{outline-color:#f0c27a;background:rgba(224,54,44,.22);box-shadow:0 0 10px rgba(224,54,44,.6)}`;
-
 function InfoRow({ children, style }: { children: any; style?: React.CSSProperties }) {
+  const [f, setF] = useState(false);
   return (
-    <Focusable className="p2c-row" noFocusRing onActivate={() => undefined} style={style}>
+    <Focusable
+      noFocusRing
+      onActivate={() => undefined}
+      onGamepadFocus={() => setF(true)}
+      onGamepadBlur={() => setF(false)}
+      style={{
+        borderRadius: 3,
+        ...style,
+        ...(f ? { outline: "2px solid #f0c27a", outlineOffset: "-2px", background: "rgba(224,54,44,.22)", boxShadow: "0 0 10px rgba(224,54,44,.6)" } : {}),
+      }}
+    >
       {children}
     </Focusable>
   );
@@ -248,12 +271,12 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
     toast(`Фільтр NeverSink ${r.tag} встановлено`, body);
     reload();
   };
-  const activate = async () => {
+  const activate = async (which: string) => {
     setBusy(true);
-    const r = await activateFilter(name).catch((e) => ({ ok: false as const, error: String(e) }));
+    const r = await activateFilter(which).catch((e) => ({ ok: false as const, error: String(e) }));
     setBusy(false);
     if (!r.ok) { err(r); return; }
-    toast("Фільтр вибрано в грі", `${name} — діятиме з наступного запуску PoE2`);
+    toast("Фільтр вибрано в грі", `${which} — діятиме з наступного запуску PoE2`);
     reload();
   };
   return (
@@ -308,8 +331,15 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
       </PanelSectionRow>
       {f.installed && !f.active && !f.running && (
         <PanelSectionRow>
-          <FButton style={{ ...btn, ...primary }} disabled={busy} onClick={activate}>
-            Зробити активним у грі
+          <FButton style={{ ...btn, ...(f.custom_active ? {} : primary) }} disabled={busy} onClick={() => activate(name)}>
+            Зробити {name} активним у грі{f.game?.selected ? ` (зараз: ${f.game.selected.replace(/\.filter$/, "")})` : ""}
+          </FButton>
+        </PanelSectionRow>
+      )}
+      {f.custom?.name && !f.custom_active && !f.running && (
+        <PanelSectionRow>
+          <FButton style={{ ...btn, ...primary }} disabled={busy} onClick={() => activate(f.custom!.name)}>
+            Зробити фільтр під білд ({f.custom.name}) активним
           </FButton>
         </PanelSectionRow>
       )}
@@ -479,7 +509,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
                 <div key={d.path} style={{ margin: "2px 0" }}>
                   {d.kind === "zip" ? "📦" : d.kind === "filter" ? "🔎" : "📜"} {d.name}
                   <span style={muted}>
-                    {d.kind === "zip" ? ` · ${d.builds?.length ?? 0} етап(и)` : d.kind === "filter" ? " · лут-фільтр" : d.class ? ` · ${d.class}` : ""}
+                    {d.kind === "zip" ? ` · ${stages(d.builds?.length ?? 0)}` : d.kind === "filter" ? " · лут-фільтр" : d.class ? ` · ${d.class}` : ""}
                   </span>
                 </div>
               ))}
@@ -643,7 +673,7 @@ function PricesTab() {
       });
   };
   useEffect(() => {
-    if (!pricesCache) load();
+    if (!pricesCache || Date.now() / 1000 - (pricesCache.t ?? 0) > 3600) load();
   }, []);
   const div = p?.rates?.divine ? Math.round(1 / p.rates.divine) : null;
   return (
@@ -669,7 +699,10 @@ function PricesTab() {
             <Card>
               <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{p.league}</div>
               {div && <div>1 Divine ≈ {div} Exalted</div>}
-              <div style={muted}>Ціни в {p.primary}, джерело poe.ninja (оновлюється щогодини)</div>
+              <div style={muted}>
+                Ціни в {p.primary}, джерело poe.ninja
+                {p.t ? ` · оновлено ${new Date(p.t * 1000).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}` : ""}
+              </div>
             </Card>
           </PanelSectionRow>
           <PanelSectionRow>
@@ -733,7 +766,6 @@ function Content() {
       ref={rootRef}
       style={{ background: "radial-gradient(ellipse at top, rgba(150,22,18,0.22), transparent 55%)", color: BONE }}
     >
-      <style>{FOCUS_CSS}</style>
       <PanelSection>
         <PanelSectionRow>
           <Focusable ref={tabsRef} style={{ display: "flex", gap: 4 }}>
@@ -808,4 +840,8 @@ export default definePlugin(() => ({
   ),
   content: <Content />,
   icon: <FaSkull />,
+  onDismount() {
+    window.clearInterval(watchTimer);
+    watchTimer = 0;
+  },
 }));
