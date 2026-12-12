@@ -279,10 +279,20 @@ def install_filter(strictness, style, docs=None):
     name = ns_name(strictness, style)
     dest = os.path.join(docs, name + ".filter")
     first = not os.path.isfile(dest)
+    own = (load_json(os.path.join(DATA, "filter.json"), {}) or {}).get("name") == name
+    if not first and not own and not os.path.exists(dest + ".p2c.bak"):
+        shutil.copy2(dest, dest + ".p2c.bak")      # файл з такою назвою поклав сам гравець — зберігаємо
     atomic_write(dest, data)
     old = load_json(os.path.join(DATA, "filter.json"), {}) or {}
     prev = old.get("name") or (FILTER_NAME if os.path.isfile(os.path.join(docs, FILTER_NAME + ".filter")) else "")
+    pend = old.get("pending_old") if old.get("pending_old") not in ("", None, name) else ""
     switch = _replace_old_filter(docs, prev, name)
+    if pend and pend != prev:
+        sw2 = _replace_old_filter(docs, pend, name)
+        if sw2 == "pending":                       # гра досі на ще старішому фільтрі
+            switch, prev = "pending", pend
+        elif not switch:
+            switch = sw2
     st = {"tag": tag, "strictness": strictness, "style": style, "t": int(time.time()), "path": dest, "name": name}
     for k in ("custom", "last_author", "last_title"):
         if old.get(k):
@@ -291,6 +301,22 @@ def install_filter(strictness, style, docs=None):
         st["pending_old"] = prev
     save_json(os.path.join(DATA, "filter.json"), st)
     return {**st, "first": first, "switch": switch}
+
+
+def finish_pending(docs=None):
+    """Гра закрилась — довести перемикання на новий фільтр (стару назву гра використовувала під час гри)."""
+    fpath = os.path.join(DATA, "filter.json")
+    st = load_json(fpath, {}) or {}
+    old, new = st.get("pending_old"), st.get("name")
+    if not old or not new or game_running():
+        return ""
+    docs = docs or locate()["docs"]
+    if not docs:
+        return ""
+    r = _replace_old_filter(docs, old, new)
+    st.pop("pending_old", None)
+    save_json(fpath, st)
+    return r
 
 
 def migrate_filter_name(docs=None):
@@ -393,8 +419,14 @@ def activate_filter(name=None, docs=None):
 
 
 def filter_status(docs=None):
-    st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
     docs = docs if docs is not None else locate()["docs"]
+    if docs and not game_running():
+        try:
+            migrate_filter_name(docs)
+            finish_pending(docs)
+        except Exception:  # noqa: BLE001 — статус показуємо за будь-яких умов
+            pass
+    st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
     st["game"] = game_filter(docs) if docs else {"selected": "", "loaded": ""}
     run = game_running()
     st["running"] = bool(run)
@@ -652,12 +684,18 @@ def import_bundle(paths, docs=None):
         try:
             if ext == ".zip":
                 title = site_title(os.path.splitext(os.path.basename(p))[0])
+                used = set()
                 for name, raw in _zip_builds(p):
                     try:
                         inner = str((json.loads(raw.decode("utf-8-sig")) or {}).get("name") or name)
                     except (ValueError, AttributeError):
                         inner = name
-                    b = save_build(raw, name, docs, overwrite=True, display=site_build_name(inner, title), site=title)
+                    disp = site_build_name(inner, title)
+                    if disp and disp.lower() in used:
+                        disp = _fit(inner)               # два варіанти з однаковою назвою — назва сайту як є
+                    if disp:
+                        used.add(disp.lower())
+                    b = save_build(raw, name, docs, overwrite=True, display=disp, site=title if disp else None)
                     builds.append(b)
                     author = author or b.get("author", "")
                 ztitle = ztitle or title
@@ -765,7 +803,8 @@ def _track_builds(builds):
         new_files = {b["file"] for b in bl}
         stale = sorted(set(prev.get("files") or []) - new_files)
         site = next((b["site"] for b in bl if b.get("site")), "")
-        name = (site.split(" - ")[0] if site else _group_name([b.get("name") or "" for b in bl]))[:80]             or prev.get("name") or "build"
+        name = (site.split(" - ")[0] if site else _group_name([b.get("name") or "" for b in bl]))[:80]
+        name = name or prev.get("name") or "build"
         known = bool(prev) or any(b.get("existed") for b in bl)
         tr[link] = {"name": name, "author": bl[0].get("author") or prev.get("author", ""),
                     "files": sorted(new_files), "installed": prev.get("installed") or now, "checked": now,
@@ -823,16 +862,31 @@ def site_title(zip_stem):
     return re.sub(r"\s{2,}", " / ", t)
 
 
+def _fit(text, limit=MAX_BUILD_NAME):
+    """Обрізати до limit байтів UTF-8 (ліміт гри невідомо в чому рахується — беремо суворіший)."""
+    if len(text.encode()) <= limit:
+        return text
+    return text.encode()[:limit - 3].decode("utf-8", "ignore").rstrip() + "..."
+
+
 def site_build_name(stage_name, title):
-    """«Endgame - [1.0] Trinity Cyclone / Worldc» (обрізано сайтом) → «Endgame - Trinity Cyclone / Worldcutter»
-    у межах MAX_BUILD_NAME: етап + головна частина назви з сайту без «[1.0]»."""
-    stage = stage_name.split(" - ", 1)[0].strip() if " - " in stage_name else ""
+    """«Endgame - [1.0] Trinity Cyclone / Worldc» (обрізано сайтом) → «Endgame - Trinity Cyclone / Worldcutter».
+    None — назва всередині не з цієї назви сайту (не Mobalytics): лишаємо як було."""
+    parts = stage_name.split(" - ")
+    stage = None
+    for k in range(len(parts)):
+        tail = " - ".join(parts[k:]).strip()
+        if len(tail) >= 6 and title.lower().startswith(tail.lower()):
+            stage = " - ".join(parts[:k]).strip()
+            break
+    if stage is None:
+        return None
     main = re.sub(r"^\[[^\]]{1,12}\]\s*", "", title).split(" - ")[0].strip() or title
-    full = f"{stage} - {main}" if stage else main
-    if len(full) <= MAX_BUILD_NAME:
-        return full
-    room = MAX_BUILD_NAME - (len(stage) + 3 if stage else 0) - 1
-    return (f"{stage} - " if stage else "") + main[:max(8, room)].rstrip() + "…"
+    head = f"{stage} - " if stage else ""
+    if len((head + main).encode()) <= MAX_BUILD_NAME:
+        return head + main
+    room = max(8, MAX_BUILD_NAME - len(head.encode()) - 3)
+    return _fit(head + main.encode()[:room].decode("utf-8", "ignore").rstrip() + "...")
 
 
 def save_build(raw, name=None, docs=None, overwrite=False, display=None, site=None):
@@ -851,7 +905,7 @@ def save_build(raw, name=None, docs=None, overwrite=False, display=None, site=No
     if not isinstance(data, dict):
         raise RuntimeError("це не файл білда")
     if display:
-        data["name"] = display[:MAX_BUILD_NAME]
+        data["name"] = _fit(display)
         if site and not data.get("description"):
             data["description"] = site[:300] + (f"\n{data['link']}" if data.get("link") else "")
         raw = json.dumps(data, ensure_ascii=False, indent=1)
@@ -861,7 +915,8 @@ def save_build(raw, name=None, docs=None, overwrite=False, display=None, site=No
         raw = json.dumps(data, ensure_ascii=False, indent=1)
     path = os.path.join(d, base + ".build")
     i = 2
-    while os.path.exists(path) and not overwrite:
+    while os.path.exists(path) and (not overwrite or str((load_json(path, {}) or {}).get("link") or "")
+                                     not in ("", str(data.get("link") or ""))):
         path = os.path.join(d, f"{base} ({i}).build")
         i += 1
     existed, changed = os.path.isfile(path), True

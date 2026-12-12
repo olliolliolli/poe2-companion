@@ -286,7 +286,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
   // назва фільтра в грі — як на сайті NeverSink (для вибраної строгості / стилю)
   const nsName = (sx: string, sy: string) =>
     sy === "DEFAULT" ? `NeverSink's filter 2 - ${sx}` : `NeverSink's filter 2 - ${sx} (${sy.toLowerCase()})`;
-  const name = st.filter.name && st.filter.name !== "Decky" ? st.filter.name : nsName(strict, style);
+  const name = st.filter.name || nsName(strict, style);
   const f = st.filter;
   const install = async () => {
     setBusy(true);

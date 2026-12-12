@@ -201,7 +201,7 @@ class CoreTests(unittest.TestCase):
         with zipfile.ZipFile(z, "w") as f:
             for i, stage in enumerate(("Act 1", "Endgame")):
                 f.writestr(f"{stage} - Trinity.build", json.dumps(
-                    {"name": f"{stage} - Trinity", "author": "Ronarray", "ascendancy": "Duelist1",
+                    {"name": f"{stage} - [1.0] Trinity Cyc", "author": "Ronarray", "ascendancy": "Duelist1",
                      "link": "https://mobalytics.gg/poe-2/builds/x"}))
             f.writestr("../evil.build", json.dumps({"name": "evil"}))
             f.writestr("readme.txt", "x")
@@ -214,7 +214,7 @@ class CoreTests(unittest.TestCase):
         r = P.import_bundle([z, flt], self.docs)
         files = sorted(b["file"] for b in r["builds"])
         self.assertIn("Act 1 - Trinity Cyclone.build", files)       # назва з сайту (ім'я ZIP)
-        self.assertIn("Trinity Cyclone.build", files)      # «../evil.build» — лише всередині теки, з назвою з сайту
+        self.assertIn("evil.build", files)                 # «../evil.build» — лише ім'я, назва не з цього сайту
         self.assertFalse(os.path.exists(os.path.join(self.docs, "evil.build")))
         self.assertEqual(r["filter"], "[1.0] Trinity Cyclone")
         self.assertEqual(r["command"], "/itemfilter [1.0] Trinity Cyclone")
@@ -418,8 +418,8 @@ class CoreTests(unittest.TestCase):
         t = P.site_title("[1.0] Trinity Cyclone  Worldcutter - Master At Arms Duelist Build - League Starter to Endgame")
         self.assertEqual(t, "[1.0] Trinity Cyclone / Worldcutter - Master At Arms Duelist Build - League Starter to Endgame")
         self.assertEqual(P.site_build_name("Endgame - [1.0] Trinity Cyclone / Worldc", t), "Endgame - Trinity Cyclone / Worldcutter")
-        long = P.site_build_name("Early Endgame - [1.0] X", t)
-        self.assertLessEqual(len(long), P.MAX_BUILD_NAME)
+        long = P.site_build_name("Early Endgame - [1.0] Trinity Cyclone / ".strip(), t)
+        self.assertLessEqual(len(long.encode()), P.MAX_BUILD_NAME)
         self.assertTrue(long.startswith("Early Endgame - Trinity"))
         self.assertEqual(P.ns_name("0-SOFT", "DARKMODE"), "NeverSink's filter 2 - 0-SOFT (darkmode)")
 
@@ -452,6 +452,50 @@ class CoreTests(unittest.TestCase):
             r = P.install_filter("4-VERY-STRICT", "DEFAULT", self.docs)
         self.assertEqual(r["switch"], "pending")          # гра йде — старий файл лишається
         self.assertTrue(os.path.exists(os.path.join(self.docs, "NeverSink's filter 2 - 3-STRICT.filter")))
+
+    def test_stage_variants_do_not_collide(self):
+        import zipfile
+        dl = self._dl()
+        z = os.path.join(dl, "[1.0] Trinity Cyclone  Worldcutter - Duelist.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            for v in ("Budget", "Juiced"):
+                f.writestr(f"{v}.build", json.dumps({"name": f"Endgame - {v} - [1.0] Trinity Cyclon"}))
+        r = P.import_bundle([z], self.docs)
+        self.assertEqual(len({b["file"] for b in r["builds"]}), 2)
+        names = sorted(P.load_json(os.path.join(self.docs, "BuildPlanner", b["file"]))["name"] for b in r["builds"])
+        self.assertTrue(all(len(n.encode()) <= P.MAX_BUILD_NAME for n in names))
+
+    def test_non_mobalytics_zip_keeps_names(self):
+        import zipfile
+        dl = self._dl()
+        z = os.path.join(dl, "builds.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("a.build", json.dumps({"name": "Ice Shot Deadeye"}))
+            f.writestr("b.build", json.dumps({"name": "Spark Stormweaver"}))
+        r = P.import_bundle([z], self.docs)
+        self.assertEqual(sorted(b["name"] for b in r["builds"]), ["Ice Shot Deadeye", "Spark Stormweaver"])
+
+    def test_finish_pending_after_game_closed(self):
+        old, new = "NeverSink's filter 2 - 1-REGULAR", "NeverSink's filter 2 - 3-STRICT"
+        for n in (old, new):
+            with open(os.path.join(self.docs, n + ".filter"), "w") as f:
+                f.write("Show\n")
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w") as f:
+            f.write(f"[UI]\nitem_filter={old}.filter\n")
+        P.save_json(os.path.join(P.DATA, "filter.json"), {"name": new, "pending_old": old})
+        with mock.patch.object(P, "game_running", return_value=None):
+            self.assertEqual(P.finish_pending(self.docs), "switched")
+        self.assertEqual(P.game_filter(self.docs)["selected"], new + ".filter")
+        self.assertFalse(os.path.exists(os.path.join(self.docs, old + ".filter")))
+
+    def test_users_own_neversink_file_backed_up(self):
+        n = "NeverSink's filter 2 - 1-REGULAR"
+        with open(os.path.join(self.docs, n + ".filter"), "w") as f:
+            f.write("Show # мої правки\n")
+        with mock.patch.object(P, "fetch_filter", return_value=(b"Show\n", "1.0")), \
+                mock.patch.object(P, "game_running", return_value=None):
+            P.install_filter("1-REGULAR", "DEFAULT", self.docs)
+        self.assertTrue(os.path.isfile(os.path.join(self.docs, n + ".filter.p2c.bak")))
 
 
 if __name__ == "__main__":
