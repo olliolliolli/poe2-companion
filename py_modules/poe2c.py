@@ -521,6 +521,11 @@ def _summary(path, data=None):
         if isinstance(data.get("ascendancy"), str) and data["ascendancy"]:
             s["class"] = ascendancy_name(data["ascendancy"])
             s["asc"] = data["ascendancy"]
+            m = re.match(r"[A-Za-z]+", data["ascendancy"])
+            s["base"] = m.group(0).capitalize() if m else ""
+        link = str(data.get("link") or "")
+        if link.startswith("https://"):
+            s["link"] = link[:300]
         for k in ("author", "creator"):
             if isinstance(data.get(k), str):
                 s["author"] = data[k][:60]
