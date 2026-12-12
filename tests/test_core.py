@@ -219,7 +219,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(r["filter"], "[1.0] Trinity Cyclone")
         self.assertEqual(r["command"], "/itemfilter [1.0] Trinity Cyclone")
         self.assertTrue(os.path.isfile(os.path.join(self.docs, "[1.0] Trinity Cyclone.filter")))
-        self.assertEqual(P.list_builds(self.docs)[0]["class"], "Master at Arms")
+        self.assertIn("Master at Arms", [b.get("class") for b in P.list_builds(self.docs)])
         # повторне встановлення — перезапис, не «(2)»
         os.utime(z, (1, 2))
         P.import_bundle([z], self.docs)

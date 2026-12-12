@@ -903,7 +903,7 @@ def list_builds(docs=None):
     if not d or not os.path.isdir(d):
         return []
     out = [_summary(p) for p in glob.glob(os.path.join(d, "*.build"))]
-    return sorted(out, key=lambda x: -x.get("t", 0))
+    return sorted(out, key=lambda x: (-x.get("t", 0), x.get("name", "")))
 
 
 def site_title(zip_stem):
