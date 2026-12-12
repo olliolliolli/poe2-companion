@@ -1111,11 +1111,20 @@ def _build_for(level, docs, cls):
     return (data if isinstance(data, dict) else None), os.path.splitext(f)[0], f, staged
 
 
+def _stage_lo(name):
+    m = RE_STAGE.search(name or "")
+    return int(m.group(1)) if m else 1000      # Endgame / Early Endgame — після всіх «Lvl a-b»
+
+
 def _series(docs, file):
-    """Інші етапи того самого білда (той самий link) — Mobalytics кладе кожен етап окремим файлом."""
+    """НАСТУПНІ етапи того самого білда (той самий link). Попередні не беремо: їхні геми автор міг прибрати."""
     allb = list_builds(docs)
-    link = next((b.get("link") for b in allb if b["file"] == file), None)
-    return [b["file"] for b in allb if link and b.get("link") == link and b["file"] != file]
+    me = next((b for b in allb if b["file"] == file), None)
+    if not me or not me.get("link"):
+        return []
+    lo = _stage_lo(me.get("name"))
+    return [b["file"] for b in allb
+            if b.get("link") == me["link"] and b["file"] != file and _stage_lo(b.get("name")) > lo]
 
 
 def _gem(d):
@@ -1133,7 +1142,7 @@ def build_now(level, cls=None, docs=None, ahead=6):
     if not data:
         return None
     skills = [s if isinstance(s, dict) else {"id": s} for s in data.get("skills") or []]
-    skills = [d for d in skills if not str(d.get("id", "")).rsplit("/", 1)[-1].startswith("PlayerDefault")]
+    skills = [d for d in skills if not "PlayerDefault" in str(d.get("id", "")).rsplit("/", 1)[-1]]
     timed = any(isinstance(d.get("level_interval"), (list, int, float)) for d in skills)
     if not staged and not timed:
         # повний білд без розкладу за рівнями (напр. експорт poe.ninja) — без «зараз/скоро» і без тостів
@@ -1153,7 +1162,7 @@ def build_now(level, cls=None, docs=None, ahead=6):
         d2 = load_json(os.path.join(builds_dir(docs), f), None) or {}
         for s in d2.get("skills") or []:
             d = s if isinstance(s, dict) else {"id": s}
-            if str(d.get("id", "")).rsplit("/", 1)[-1].startswith("PlayerDefault"):
+            if "PlayerDefault" in str(d.get("id", "")).rsplit("/", 1)[-1]:
                 continue
             a, b = _interval(d)
             e = dict(_gem(d), **{"from": a, "to": b})
@@ -1178,7 +1187,7 @@ def build_now(level, cls=None, docs=None, ahead=6):
             a, b = _interval(p_)
             if a <= level <= b or level < a <= level + ahead:
                 notes.append(plain(p_["additional_text"])[:140])
-    return {"build": name, "level": level, "now": now[:14], "soon": sorted(soon, key=lambda x: x["from"])[:8],
+    return {"build": name, "level": level, "now": now, "soon": sorted(soon, key=lambda x: x["from"])[:8],
             "gear": gear[:12], "notes": notes[:6]}
 
 

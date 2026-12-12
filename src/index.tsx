@@ -882,7 +882,7 @@ function TrackerCard({ t, levelGuess }: { t: Tracker; levelGuess?: boolean }) {
           {t.now.length > 0 && (
             <>
               <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>Геми зараз</div>
-              {t.now.map(gem)}
+              {t.now.slice(0, 14).map(gem)}
             </>
           )}
           {t.soon.length > 0 && (

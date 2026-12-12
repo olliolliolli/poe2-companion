@@ -76,7 +76,8 @@ class ReviewFixes(unittest.TestCase):
         link = "https://mobalytics.gg/poe-2/builds/t"
         a = {"name": "Lvl 1-23 - T", "ascendancy": "Duelist1", "link": link,
              "skills": [{"id": "Metadata/Items/Gems/SkillGemIntimidate", "level_interval": [6, 100]},
-                        {"id": "Metadata/Items/Gem/PlayerDefault1HSword"}]}
+                        {"id": "Metadata/Items/Gems/SkillGemPlayerDefault1HSword"},
+                        {"id": "Metadata/Items/Gems/SkillGemHeraldOfAsh", "level_interval": [10, 100]}]}
         b = {"name": "Lvl 23-46 - T", "ascendancy": "Duelist1", "link": link,
              "skills": [{"id": "Metadata/Items/Gems/SkillGemCyclone", "level_interval": [22, 100]}]}
         P.save_build(json.dumps(a), "Lvl 1-23 - T", self.docs)
@@ -88,6 +89,8 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("Player Default1 HSword", [g["name"] for g in t["now"]])
         t22 = P.build_now(22, "Duelist", self.docs)
         self.assertIn("Cyclone", [g["name"] for g in t22["now"]])
+        t30 = P.build_now(30, "Duelist", self.docs)          # етап 23-46: геми 1-го етапу не повертаються
+        self.assertNotIn("Herald of Ash", [g["name"] for g in t30["now"]])
 
     def test_ascendancy_name_as_class(self):
         self.assertIsNotNone(P.build_now(18, "Master at Arms", self.docs))
