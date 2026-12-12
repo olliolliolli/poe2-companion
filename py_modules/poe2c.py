@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 APPID = "2694490"
-UA = "PoE2-Companion-Decky/0.2 (+https://github.com/olliolliolli/poe2-companion)"
+UA = "PoE2-Companion-Decky/0.3 (+https://github.com/olliolliolli/poe2-companion)"
 HOME = os.path.expanduser("~")
 DATA = os.path.join(HOME, ".config", "poe2companion")
 CACHE = os.path.join(HOME, ".cache", "poe2companion")
@@ -621,6 +621,10 @@ def import_bundle(paths, docs=None):
         except Exception as e:  # noqa: BLE001
             errors.append(f"{os.path.basename(p)}: {e}")
     save_json(fpath, st)
+    try:
+        update = _track_builds(builds)
+    except Exception:  # noqa: BLE001 — облік не має зривати вже виконане встановлення
+        update = []
     for p in files:
         try:
             seen[p] = int(os.path.getmtime(p))
@@ -629,7 +633,103 @@ def import_bundle(paths, docs=None):
     save_json(os.path.join(DATA, IMPORTED), dict(list(seen.items())[-200:]))
     if not builds and not filt and errors:
         raise RuntimeError("; ".join(errors)[:300])
-    return {"builds": builds, "filter": filt, "command": f"/itemfilter {filt}" if filt else "", "errors": errors}
+    return {"builds": builds, "filter": filt, "command": f"/itemfilter {filt}" if filt else "", "errors": errors,
+            "update": update}
+
+
+TRACK = "tracked_builds.json"
+CHECK_DAYS = 7
+
+
+def _https_link(link):
+    try:
+        u = urllib.parse.urlparse(link)
+    except ValueError:
+        return ""
+    return link if u.scheme == "https" and u.netloc else ""
+
+
+STAGE_RE = re.compile(r"^(Act\s*\d+|Campaign|Leveling|Levelling|Early|Mid|Late|Endgame|Mapping|Stage\s*\d+|Lvl[^-]{0,12})\s-\s", re.I)
+
+
+def _group_name(names):
+    """Спільна назва етапів одного білда: спільний суфікс «… - Назва» або назва без префікса етапу."""
+    names = [n for n in names if n]
+    if not names:
+        return ""
+    if len(names) > 1:
+        parts = [n.split(" - ") for n in names]
+        suf = []
+        for seg in zip(*[x[::-1] for x in parts]):
+            if len(set(seg)) != 1:
+                break
+            suf.insert(0, seg[0])
+        if suf:
+            return " - ".join(suf)
+    return STAGE_RE.sub("", names[0])
+
+
+def _track_builds(builds):
+    """Запам'ятати, з якої сторінки білд (поле link у .build), і чи повторне встановлення щось змінило.
+    Повертає [{link, name, new, changed, added, stale}] — для тосту «білд оновлено / без змін»."""
+    groups = {}
+    for b in builds:
+        link = _https_link(b.get("link") or "")
+        if link:
+            link = urllib.parse.urlunparse(urllib.parse.urlparse(link)._replace(fragment=""))
+            groups.setdefault(link, []).append(b)
+    if not groups:
+        return []
+    path = os.path.join(DATA, TRACK)
+    tr = load_json(path, {})
+    tr = tr if isinstance(tr, dict) else {}
+    now = int(time.time())
+    out = []
+    for link, bl in groups.items():
+        prev = tr.pop(link, None)                 # pop — щоб свіжий запис ішов у кінець (обрізання за давністю)
+        prev = prev if isinstance(prev, dict) else {}
+        changed = sum(1 for b in bl if b.get("existed") and b.get("changed"))
+        added = sum(1 for b in bl if not b.get("existed"))
+        new_files = {b["file"] for b in bl}
+        stale = sorted(set(prev.get("files") or []) - new_files)
+        name = _group_name([b.get("name") or "" for b in bl])[:80] or prev.get("name") or "build"
+        known = bool(prev) or any(b.get("existed") for b in bl)
+        tr[link] = {"name": name, "author": bl[0].get("author") or prev.get("author", ""),
+                    "files": sorted(new_files), "installed": prev.get("installed") or now, "checked": now,
+                    "updated": now if (known and (changed or added)) else prev.get("updated", 0)}
+        out.append({"link": link, "name": name, "new": not known, "changed": changed,
+                    "added": added if known else 0, "stale": stale})
+    save_json(path, dict(list(tr.items())[-100:]))
+    return out
+
+
+def mark_checked(link):
+    """Сторінку білда відкрили — це й є перевірка оновлення (навіть якщо нічого не качали)."""
+    path = os.path.join(DATA, TRACK)
+    tr = load_json(path, {})
+    if isinstance(tr, dict) and isinstance(tr.get(link), dict):
+        tr[link]["checked"] = int(time.time())
+        save_json(path, tr)
+
+
+def tracked_builds(docs=None):
+    """Білди з сайтів: назва, автор, коли перевіряли, чи час перевірити оновлення (≥7 днів)."""
+    d = builds_dir(docs)
+    tr = load_json(os.path.join(DATA, TRACK), {})
+    tr = tr if isinstance(tr, dict) else {}
+    now = time.time()
+    out = []
+    for link, e in tr.items():
+        if not isinstance(e, dict):
+            continue
+        files = [f for f in e.get("files") or [] if d and os.path.isfile(os.path.join(d, f))]
+        if not files:
+            continue                             # білд видалили з гри — не нагадуємо
+        days = int((now - e.get("checked", now)) // 86400)
+        out.append({"link": link, "host": urllib.parse.urlparse(link).hostname or "",
+                    "name": e.get("name", ""), "author": e.get("author", ""), "files": len(files),
+                    "days": days, "due": days >= CHECK_DAYS, "updated": e.get("updated", 0)})
+    return sorted(out, key=lambda x: -x["days"])
 
 
 def import_download(path, docs=None):
@@ -668,12 +768,20 @@ def save_build(raw, name=None, docs=None, overwrite=False):
     while os.path.exists(path) and not overwrite:
         path = os.path.join(d, f"{base} ({i}).build")
         i += 1
+    existed, changed = os.path.isfile(path), True
+    if existed:
+        old = load_json(path, None)
+        changed = old != data                     # порівнюємо зміст, а не форматування
     atomic_write(path, raw)
-    return _summary(path, data)
+    out = _summary(path, data)
+    out.update(existed=existed, changed=changed, link=str(data.get("link") or "")[:300])
+    return out
 
 
 def import_build_url(url, docs=None):
     u = _https(url)
+    if (u.hostname or "").lower().endswith("mobalytics.gg"):
+        raise RuntimeError("Mobalytics дозволяє лише браузер — відкрий білд кнопкою «Mobalytics» і натисни Download")
     data = http_get(u.geturl(), MAX_BUILD, accept="application/json, */*")
     name = os.path.splitext(os.path.basename(urllib.parse.unquote(u.path)))[0] or None
     return save_build(data, name if name and name.lower() not in ("build", "export", "download") else None, docs)

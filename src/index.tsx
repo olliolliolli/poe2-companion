@@ -20,11 +20,12 @@ import { useGamepadScroll } from "./scroll";
 // ------------------------------------------------------------------ типи й виклики бекенда
 
 type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
-type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string };
+type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string; link?: string };
 type FilterSt = { installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
   game?: { selected: string; loaded: string }; custom?: { name: string; t: number };
   running?: boolean; active?: boolean; custom_active?: boolean; reload_needed?: boolean };
-type Status = { install: string; compat: string; docs: string; client: string; filter: FilterSt; builds: BuildSum[] };
+type Tracked = { link: string; host?: string; name: string; author: string; files: number; days: number; due: boolean; updated: number };
+type Status = { install: string; compat: string; docs: string; client: string; filter: FilterSt; builds: BuildSum[]; tracked?: Tracked[] };
 type Plan = {
   name: string; author: string; link: string; class: string; description: string;
   skills: { name: string; lv: [number, number]; supports: string[]; note: string }[];
@@ -45,9 +46,11 @@ const activateFilter = callable<[string], Res<{ selected: string }>>("activate_f
 const installFilter = callable<[string, string], Res<{ tag: string; first: boolean }>>("install_filter");
 const importBuild = callable<[string], Res<{ build: BuildSum }>>("import_build");
 type DlItem = { path: string; t: number; kind: "zip" | "build" | "filter"; name: string; builds?: string[]; class?: string };
-type Bundle = { builds: BuildSum[]; filter: string | null; command: string; errors?: string[] };
+type Upd = { link: string; name: string; new: boolean; changed: number; added: number; stale?: string[] };
+type Bundle = { builds: BuildSum[]; filter: string | null; command: string; errors?: string[]; update?: Upd[] };
 const getDownloads = callable<[number], Res<{ files: DlItem[] }>>("downloads");
 const importBundle = callable<[string[]], Res<Bundle>>("import_bundle");
+const markChecked = callable<[string], Res<{}>>("mark_checked");
 
 // ---------- стеження за Downloads після відкриття сайту білдів (працює й коли меню закрите)
 let watchSince = 0;
@@ -65,8 +68,22 @@ function stages(n: number) {
   return `${n} ${w}`;
 }
 
+function updText(u: Upd[] | undefined) {
+  return (u ?? [])
+    .map((x) =>
+      (x.new ? "" : x.changed || x.added ? `«${x.name}» оновлено (${stages(x.changed + x.added)} змінено). ` : `«${x.name}» — без змін, у тебе найновіша версія. `) +
+      (x.stale?.length ? `Старі етапи лишились у грі: ${x.stale.length} — видали їх у «Білди в грі». ` : ""))
+    .join("");
+}
+
 function bundleText(b: Bundle) {
   const n = b.builds.length;
+  const u = updText(b.update);
+  const filt = b.filter ? `фільтр ${b.filter} — у грі: ${b.command}` : "";
+  if (u) {
+    const fresh = (b.update ?? []).some((x) => x.new) || b.builds.some((x) => !x.link);
+    return u + (fresh ? `${stages(n)} у Build Planner. ` : "") + filt;
+  }
   return (n ? `${stages(n)} білда → Build Planner` : "") + (b.filter ? `${n ? "; " : ""}фільтр ${b.filter} — у грі: ${b.command}` : "");
 }
 
@@ -520,6 +537,35 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
               {busy ? "Встановлюю…" : `Встановити все в гру (${dl.length})`}
             </FButton>
           </PanelSectionRow>
+        </>
+      )}
+      {(st.tracked?.length ?? 0) > 0 && (
+        <>
+          <PanelSectionRow>
+            <H top={10}>Оновлення білдів</H>
+          </PanelSectionRow>
+          {st.tracked!.map((t) => (
+            <PanelSectionRow key={t.link}>
+              <FButton
+                style={{ ...btn, ...(t.due ? primary : {}), textAlign: "left" }}
+                onClick={() => {
+                  markChecked(t.link).then(reload).catch(() => undefined);
+                  openBuildSite(t.link);
+                }}
+              >
+                <div style={{ fontWeight: 700 }}>
+                  {t.due ? "↻ Перевір оновлення: " : "↻ "}
+                  {t.name}
+                </div>
+                <div style={{ ...muted, color: t.due ? "#f0dcc0" : muted.color, whiteSpace: "normal" }}>
+                  {t.author && `${t.author} · `}
+                  {t.host && `${t.host} · `}
+                  {t.days === 0 ? "перевірено сьогодні" : `перевірено ${t.days} дн. тому`}
+                  {" — відкриє сторінку білда; якщо там новіша версія, натисни Download, і плагін оновить білд у грі"}
+                </div>
+              </FButton>
+            </PanelSectionRow>
+          ))}
         </>
       )}
       <PanelSectionRow>

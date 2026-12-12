@@ -41,7 +41,8 @@ class Plugin:
         try:
             loc = await _run(P.locate)
             return _ok(**loc, filter=await _run(P.filter_status, loc["docs"]),
-                       builds=await _run(P.list_builds, loc["docs"]))
+                       builds=await _run(P.list_builds, loc["docs"]),
+                       tracked=await _run(P.tracked_builds, loc["docs"]))
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
@@ -57,6 +58,13 @@ class Plugin:
     async def activate_filter(self, name=None):
         try:
             return _ok(**await _run(P.activate_filter, name))
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
+    async def mark_checked(self, link):
+        try:
+            await _run(P.mark_checked, str(link)[:300])
+            return _ok()
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
