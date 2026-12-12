@@ -334,6 +334,28 @@ def filter_header(path):
     return out
 
 
+def recover_state(docs):
+    """Немає filter.json, але гра вибрала фільтр NeverSink, — відновити стан із заголовка файлу."""
+    fpath = os.path.join(DATA, "filter.json")
+    if not docs or (load_json(fpath, {}) or {}).get("name"):
+        return
+    sel = game_filter(docs)["selected"]
+    p = os.path.join(docs, sel)
+    if not sel.lower().startswith("neversink's filter 2 - ") or not os.path.isfile(p):
+        return
+    h = filter_header(p)
+    style = (h.get("style") or "DEFAULT").upper()
+    style = style if style in STYLES else "DEFAULT"
+    if h.get("type") not in STRICTNESS:
+        return
+    name = ns_name(h["type"], style)
+    if (name + ".filter").lower() != sel.lower():
+        return
+    st = load_json(fpath, {}) or {}
+    st.update(tag=h.get("version") or "", strictness=h["type"], style=style, t=int(time.time()), path=p, name=name)
+    save_json(fpath, st)
+
+
 def migrate_filter_name(docs=None):
     """Одноразово (0.4): Decky.filter → назва NeverSink; гра перемикається, коли закрита."""
     docs = docs or locate()["docs"]
@@ -444,6 +466,7 @@ def filter_status(docs=None):
     switched = ""
     if docs and not game_running():
         try:
+            recover_state(docs)
             m = migrate_filter_name(docs)
             f = finish_pending(docs)
             switched = m if m and m not in ("later", "renamed") else ("done" if f == "done" else "")

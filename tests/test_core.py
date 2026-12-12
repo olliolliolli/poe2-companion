@@ -551,6 +551,24 @@ class CoreTests(unittest.TestCase):
         st = P.load_json(os.path.join(P.DATA, "filter.json"))
         self.assertEqual((st["strictness"], st["tag"]), ("1-REGULAR", "1.0.0a"))
 
+    def test_recover_state_from_selected_neversink(self):
+        n = "NeverSink's filter 2 - 0-SOFT (darkmode)"
+        with open(os.path.join(self.docs, n + ".filter"), "w") as f:
+            f.write("# VERSION:  1.0.0a\n# TYPE:     0-SOFT\n# STYLE:    darkmode\nShow\n")
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w") as f:
+            f.write("[UI]\nitem_filter=" + n + ".filter\n")
+        with mock.patch.object(P, "game_running", return_value=None):
+            st = P.filter_status(self.docs)
+        self.assertTrue(st["installed"] and st["active"])
+        self.assertEqual((st["name"], st["strictness"], st["style"]), (n, "0-SOFT", "DARKMODE"))
+
+    def test_migrate_foreign_type_keeps_decky(self):
+        with open(os.path.join(self.docs, "Decky.filter"), "w") as f:
+            f.write("# TYPE: CUSTOM\nShow\n")
+        with mock.patch.object(P, "game_running", return_value=None):
+            self.assertEqual(P.migrate_filter_name(self.docs), "")
+        self.assertTrue(os.path.isfile(os.path.join(self.docs, "Decky.filter")))
+
 
 if __name__ == "__main__":
     unittest.main()
