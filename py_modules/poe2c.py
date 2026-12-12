@@ -14,6 +14,7 @@ import re
 import ssl
 import tempfile
 import time
+import zipfile
 import urllib.parse
 import urllib.request
 
@@ -258,9 +259,26 @@ def install_filter(strictness, style, docs=None):
     return {**st, "first": first}
 
 
+def game_filter(docs):
+    """Який фільтр вибрано в грі і чи завантажився він (з poe2_production_Config.ini)."""
+    out = {"selected": "", "loaded": ""}
+    try:
+        with open(os.path.join(docs, "poe2_production_Config.ini"), encoding="utf-8-sig", errors="ignore") as f:
+            for ln in f:
+                k, _, v = ln.strip().partition("=")
+                if k == "item_filter":
+                    out["selected"] = v
+                elif k == "item_filter_loaded_successfully":
+                    out["loaded"] = v
+    except OSError:
+        pass
+    return out
+
+
 def filter_status(docs=None):
     st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
     docs = docs if docs is not None else locate()["docs"]
+    st["game"] = game_filter(docs) if docs else {"selected": "", "loaded": ""}
     dest = os.path.join(docs, FILTER_NAME + ".filter") if docs else ""
     st["installed"] = bool(dest and os.path.isfile(dest))
     try:
@@ -312,12 +330,17 @@ ASCENDANCY = {   # id з таблиці Ascendancy → назва (невідо�
     "Mercenary1": "Tactician", "Mercenary2": "Witchhunter", "Mercenary3": "Gemling Legionnaire",
     "Monk2": "Invoker", "Monk3": "Acolyte of Chayula", "Sorceress1": "Stormweaver",
     "Sorceress2": "Chronomancer", "Witch1": "Infernalist", "Witch2": "Blood Mage", "Witch3": "Lich",
-    "Druid1": "Oracle", "Druid2": "Shaman",
+    "Druid1": "Oracle", "Druid2": "Shaman", "Duelist1": "Master at Arms",
 }
 
 
 def ascendancy_name(a):
-    return ASCENDANCY.get(a, a[:1].upper() + a[1:] if a else a)
+    if not a:
+        return a
+    if a in ASCENDANCY:
+        return ASCENDANCY[a]
+    m = re.fullmatch(r"([A-Za-z]+?)(\d)", a)
+    return f"{m.group(1).capitalize()} · асцендансі {m.group(2)}" if m else a[:1].upper() + a[1:]
 
 
 def gem_name(gid):
@@ -376,25 +399,131 @@ def build_plan(data):
             "passives_total": sum(stages.values())}
 
 
-def downloads(home=None):
-    """*.build у ~/Downloads — те, що користувач завантажив у браузері Steam чи на робочому столі."""
-    d = os.path.join(home or HOME, "Downloads")
+MAX_ZIP_ENTRIES = 30
+IMPORTED = "imported.json"
+
+
+def _dl_dir():
+    return os.path.realpath(os.path.join(HOME, "Downloads"))
+
+
+def _in_downloads(path):
+    d, p = _dl_dir(), os.path.realpath(path)
+    if not p.startswith(d + os.sep) or not os.path.isfile(p):
+        raise RuntimeError("файл не знайдено в Downloads")
+    return p
+
+
+def _zip_builds(path):
+    """[(ім'я, bytes)] — лише .build із ZIP, без шляхів усередині, з обмеженнями розміру й кількості."""
     out = []
-    for p in glob.glob(os.path.join(d, "*.build")) + glob.glob(os.path.join(d, "*", "*.build")):
-        s = _summary(p)
-        s["path"] = p
-        out.append(s)
-    return sorted(out, key=lambda x: -x.get("t", 0))[:30]
+    with zipfile.ZipFile(path) as z:
+        infos = [i for i in z.infolist() if not i.is_dir()]
+        if len(infos) > MAX_ZIP_ENTRIES:
+            raise RuntimeError("у ZIP забагато файлів")
+        for i in infos:
+            name = os.path.basename(i.filename.replace("\\", "/"))
+            if not name.lower().endswith(".build") or i.file_size > MAX_BUILD:
+                continue
+            with z.open(i) as f:
+                out.append((os.path.splitext(name)[0], f.read(MAX_BUILD + 1)))
+    return out
+
+
+def _filter_info(path):
+    with open(path, "rb") as f:
+        head = f.read(8192)
+    ok = re.search(rb"^\s*(Show|Hide)\b", head, re.M) is not None or b"NeverSink" in head
+    return ok
+
+
+def _imported():
+    return load_json(os.path.join(DATA, IMPORTED), {}) or {}
+
+
+def downloads(home=None, since=0):
+    """Нове в ~/Downloads: .build, .zip з білдами, .filter. Уже встановлене (той самий файл і час) — не показуємо."""
+    d = os.path.join(home or HOME, "Downloads")
+    seen = _imported()
+    out = []
+    pats = ("*.build", "*.zip", "*.filter")
+    files = [p for pat in pats for p in glob.glob(os.path.join(d, pat))] + glob.glob(os.path.join(d, "*", "*.build"))
+    for p in files:
+        try:
+            t = int(os.path.getmtime(p))
+        except OSError:
+            continue
+        if t < since or seen.get(os.path.realpath(p)) == t:
+            continue
+        ext = os.path.splitext(p)[1].lower()
+        item = {"path": p, "t": t, "kind": ext[1:], "name": os.path.splitext(os.path.basename(p))[0]}
+        try:
+            if ext == ".zip":
+                bl = _zip_builds(p)
+                if not bl:
+                    continue                      # ZIP без білдів (інші архіви) — не наше
+                item["builds"] = [n for n, _ in bl]
+            elif ext == ".filter":
+                if os.path.getsize(p) > MAX_FILTER or not _filter_info(p):
+                    continue
+            else:
+                s = _summary(p)
+                item.update(name=s["name"], **({"class": s["class"]} if s.get("class") else {}))
+        except (OSError, zipfile.BadZipFile, RuntimeError):
+            continue
+        out.append(item)
+    return sorted(out, key=lambda x: -x["t"])[:30]
+
+
+def _filter_name(stem, author=""):
+    """Ім'я фільтра без пробілів (зручно для /itemfilter): Build-<автор або назва>."""
+    base = author or stem
+    if base.lower() in ("config", "filter", "loot filter", "lootfilter"):
+        base = "Build"
+    base = re.sub(r"[^A-Za-z0-9_-]+", "-", base).strip("-")[:30] or "Build"
+    return base if base.startswith("Build") else "Build-" + base
+
+
+def import_bundle(paths, docs=None):
+    """Встановити кілька файлів із Downloads разом: білди (у т.ч. з ZIP) і фільтр під білд."""
+    docs = docs or locate()["docs"]
+    if not docs:
+        raise RuntimeError("спершу один раз запусти PoE2 — гра створить свої теки")
+    builds, filt, author = [], None, ""
+    seen = _imported()
+    files = [_in_downloads(p) for p in paths][:10]
+    for p in files:
+        ext = os.path.splitext(p)[1].lower()
+        if ext == ".zip":
+            for name, raw in _zip_builds(p):
+                b = save_build(raw, name, docs, overwrite=True)
+                builds.append(b)
+                author = author or b.get("author", "")
+        elif ext == ".build":
+            with open(p, "rb") as f:
+                b = save_build(f.read(MAX_BUILD + 1), os.path.splitext(os.path.basename(p))[0], docs, overwrite=True)
+            builds.append(b)
+            author = author or b.get("author", "")
+    for p in files:
+        if p.lower().endswith(".filter"):
+            if os.path.getsize(p) > MAX_FILTER or not _filter_info(p):
+                raise RuntimeError("файл не схожий на лут-фільтр")
+            with open(p, "rb") as f:
+                data = f.read()
+            name = _filter_name(os.path.splitext(os.path.basename(p))[0], author)
+            atomic_write(os.path.join(docs, name + ".filter"), data)
+            filt = name
+            st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
+            st["custom"] = {"name": name, "t": int(time.time())}
+            save_json(os.path.join(DATA, "filter.json"), st)
+    for p in files:
+        seen[p] = int(os.path.getmtime(p))
+    save_json(os.path.join(DATA, IMPORTED), dict(list(seen.items())[-200:]))
+    return {"builds": builds, "filter": filt, "command": f"/itemfilter {filt}" if filt else ""}
 
 
 def import_download(path, docs=None):
-    d = os.path.realpath(os.path.join(HOME, "Downloads"))
-    p = os.path.realpath(path)
-    if not p.startswith(d + os.sep) or not p.endswith(".build") or not os.path.isfile(p):
-        raise RuntimeError("файл не знайдено в Downloads")
-    with open(p, "rb") as f:
-        raw = f.read(MAX_BUILD + 1)
-    return save_build(raw, os.path.splitext(os.path.basename(p))[0], docs)
+    return import_bundle([path], docs)
 
 
 def list_builds(docs=None):
@@ -405,7 +534,7 @@ def list_builds(docs=None):
     return sorted(out, key=lambda x: -x.get("t", 0))
 
 
-def save_build(raw, name=None, docs=None):
+def save_build(raw, name=None, docs=None, overwrite=False):
     """Зберегти .build (JSON). raw — bytes/str. Перевіряємо, що це справді JSON-об'єкт."""
     d = builds_dir(docs)
     if not d:
@@ -426,7 +555,7 @@ def save_build(raw, name=None, docs=None):
         raw = json.dumps(data, ensure_ascii=False, indent=1)
     path = os.path.join(d, base + ".build")
     i = 2
-    while os.path.exists(path):
+    while os.path.exists(path) and not overwrite:
         path = os.path.join(d, f"{base} ({i}).build")
         i += 1
     atomic_write(path, raw)
@@ -527,10 +656,11 @@ NINJA = "https://poe.ninja/poe2/api"
 
 
 def league():
-    idx = json.loads(http_get(f"{NINJA}/data/index-state", 1 << 20, timeout=10))
-    for lg in idx.get("economyLeagues", []):
-        if not lg.get("hardcore") and lg.get("indexed"):
-            return lg["name"]
+    lst = json.loads(http_get(f"{NINJA}/economy/leagues", 1 << 20, timeout=10))
+    for lg in lst if isinstance(lst, list) else []:
+        lid = str(lg.get("id") or lg.get("name") or "")
+        if lid and not lid.startswith(("HC ", "Hardcore", "SSF")):
+            return lid                  # перший запис — поточна ліга
     return "Standard"
 
 
@@ -542,7 +672,7 @@ def prices(kind="Currency", lg=None):
         raise RuntimeError("невідомий розділ цін")
     cache = os.path.join(CACHE, f"prices_{kind}.json")
     c = load_json(cache, {}) or {}
-    if c.get("lines") and time.time() - c.get("t", 0) < 900:
+    if c.get("lines") and time.time() - c.get("t", 0) < 3600:
         return c
     lg = lg or league()
     d = json.loads(http_get(f"{NINJA}/economy/exchange/current/overview?league={urllib.parse.quote(lg)}"

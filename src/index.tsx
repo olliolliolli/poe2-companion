@@ -21,7 +21,8 @@ import { useGamepadScroll } from "./scroll";
 
 type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
 type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string };
-type FilterSt = { installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string };
+type FilterSt = { installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
+  game?: { selected: string; loaded: string }; custom?: { name: string; t: number } };
 type Status = { install: string; compat: string; docs: string; client: string; filter: FilterSt; builds: BuildSum[] };
 type Plan = {
   name: string; author: string; link: string; class: string; description: string;
@@ -41,8 +42,59 @@ const getStatus = callable<[], Res<Status>>("status");
 const filterOptions = callable<[], Res<{ strictness: string[]; styles: string[]; name: string }>>("filter_options");
 const installFilter = callable<[string, string], Res<{ tag: string; first: boolean }>>("install_filter");
 const importBuild = callable<[string], Res<{ build: BuildSum }>>("import_build");
-const getDownloads = callable<[], Res<{ files: BuildSum[] }>>("downloads");
-const importDownload = callable<[string], Res<{ build: BuildSum }>>("import_download");
+type DlItem = { path: string; t: number; kind: "zip" | "build" | "filter"; name: string; builds?: string[]; class?: string };
+type Bundle = { builds: BuildSum[]; filter: string | null; command: string };
+const getDownloads = callable<[number], Res<{ files: DlItem[] }>>("downloads");
+const importBundle = callable<[string[]], Res<Bundle>>("import_bundle");
+
+// ---------- стеження за Downloads після відкриття сайту білдів (працює й коли меню закрите)
+let watchSince = 0;
+let watchUntil = 0;
+let watchTimer = 0;
+let lastNew = 0;
+let pending: string[] = [];
+const bundleListeners = new Set<(b: Bundle) => void>();
+
+function bundleText(b: Bundle) {
+  const n = b.builds.length;
+  return (n ? `${n} етап(и) білда → Build Planner` : "") + (b.filter ? `${n ? "; " : ""}фільтр ${b.filter} — у грі: ${b.command}` : "");
+}
+
+async function watchTick() {
+  if (Date.now() > watchUntil) {
+    window.clearInterval(watchTimer);
+    watchTimer = 0;
+    return;
+  }
+  const r = await getDownloads(watchSince).catch(() => null);
+  if (!r || !r.ok) return;
+  const fresh = r.files.map((f) => f.path).filter((x) => !pending.includes(x));
+  if (fresh.length) {
+    pending = pending.concat(fresh);
+    lastNew = Date.now();
+    return;                                 // чекаємо, поки докачаються інші файли (ZIP + фільтр)
+  }
+  if (pending.length && Date.now() - lastNew > 4000) {
+    const paths = pending;
+    pending = [];
+    const b = await importBundle(paths).catch((e) => ({ ok: false as const, error: String(e) }));
+    if (!b.ok) {
+      toast("PoE2 Companion: не вдалося встановити", b.error);
+      return;
+    }
+    toast("Встановлено з Downloads", bundleText(b));
+    bundleListeners.forEach((f) => f(b));
+  }
+}
+
+/** Відкрити сайт білдів і 10 хв ловити завантажені .build / ZIP / .filter — ставити самі. */
+function openBuildSite(url: string) {
+  watchSince = Math.floor(Date.now() / 1000) - 5;
+  watchUntil = Date.now() + 10 * 60 * 1000;
+  pending = [];
+  if (!watchTimer) watchTimer = window.setInterval(watchTick, 2000);
+  Navigation.NavigateToExternalWeb(url);
+}
 const readBuild = callable<[string], Res<{ summary: BuildSum; plan: Plan }>>("read_build");
 const deleteBuild = callable<[string], Res<{}>>("delete_build");
 const clientState = callable<[], Res<Client>>("client_state");
@@ -183,6 +235,15 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           ) : (
             <div style={muted}>Ще не встановлено. Найновіша версія: {f.latest || "—"}</div>
           )}
+          {f.game?.selected ? (
+            <div style={{ marginTop: 6, color: f.game.loaded === f.game.selected ? GOOD : WARN }}>
+              У грі зараз: {f.game.selected.replace(/\.filter$/, "")}
+              {f.game.loaded === f.game.selected ? " — завантажено ✓" : " — ще не завантажено (перезайди в гру або /itemfilter)"}
+            </div>
+          ) : (
+            <div style={{ ...muted, marginTop: 6 }}>У грі фільтр ще не вибрано: Options → Game → Loot Filter</div>
+          )}
+          {f.custom?.name && <div style={{ ...muted, marginTop: 2 }}>Фільтр під білд: {f.custom.name} — /itemfilter {f.custom.name}</div>}
         </Card>
       </PanelSectionRow>
       <PanelSectionRow>
@@ -305,23 +366,40 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
 }
 
 const SITES = [
-  { name: "Mobalytics", url: "https://mobalytics.gg/poe-2/builds", hint: "кнопка «Download Build File»" },
-  { name: "poe.ninja", url: "https://poe.ninja/poe2/builds", hint: "персонаж → Export → Build Planner" },
-  { name: "Maxroll", url: "https://maxroll.gg/poe2/build-guides", hint: "лише читати гайд" },
+  {
+    name: "Mobalytics — найкращі білди",
+    url: "https://mobalytics.gg/poe-2/builds",
+    hint: "Угорі: клас, Starter / End Game, Verified. На сторінці білда — «Download Builds» і, якщо є, «Download Loot Filter Config». Плагін сам поставить усе в гру",
+  },
+  { name: "poe.ninja", url: "https://poe.ninja/poe2/builds", hint: "персонаж → Export → Build Planner — плагін підхопить файл" },
+  { name: "Maxroll", url: "https://maxroll.gg/poe2/build-guides", hint: "лише читати гайд (сайт не дає файлів)" },
 ];
 
 function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
-  const [dl, setDl] = useState<BuildSum[]>([]);
+  const [dl, setDl] = useState<DlItem[]>([]);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const refreshDl = () => getDownloads().then((r) => r.ok && setDl(r.files));
+  const [last, setLast] = useState<Bundle | null>(null);
+  const refreshDl = () => getDownloads(0).then((r) => r.ok && setDl(r.files)).catch(() => undefined);
   useEffect(() => {
     refreshDl();
+    const f = (b: Bundle) => {
+      setLast(b);
+      reload();
+      refreshDl();
+    };
+    bundleListeners.add(f);
+    return () => {
+      bundleListeners.delete(f);
+    };
   }, []);
-  const have = new Set(st.builds.map((b) => b.name));
-  const done = (r: Res<{ build: BuildSum }>) => {
+  const installAll = async () => {
+    setBusy(true);
+    const r = await importBundle(dl.map((d) => d.path)).catch((e) => ({ ok: false as const, error: String(e) }));
+    setBusy(false);
     if (!r.ok) { err(r); return; }
-    toast("Білд додано в гру", `${r.build.name} — дерево пасивок → Build Planner`);
+    setLast(r);
+    toast("Встановлено", bundleText(r));
     reload();
     refreshDl();
   };
@@ -329,11 +407,53 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
   return (
     <>
       <PanelSectionRow>
-        <H top={4}>Білди в грі ({st.builds.length})</H>
+        <H top={4}>Знайти білд</H>
+      </PanelSectionRow>
+      {SITES.map((s, i) => (
+        <PanelSectionRow key={s.name}>
+          <FButton style={{ ...btn, ...(i === 0 ? primary : {}), textAlign: "left" }} onClick={() => openBuildSite(s.url)}>
+            <div style={{ fontWeight: 700 }}>{s.name}</div>
+            <div style={{ ...muted, color: i === 0 ? "#f0dcc0" : muted.color, whiteSpace: "normal" }}>{s.hint}</div>
+          </FButton>
+        </PanelSectionRow>
+      ))}
+      {last?.filter && (
+        <PanelSectionRow>
+          <FButton style={{ ...btn, ...primary }} onClick={(e: any) => copy(e, last.command, "Команду фільтра скопійовано")}>
+            Фільтр під білд: копіювати {last.command}
+          </FButton>
+        </PanelSectionRow>
+      )}
+      {dl.length > 0 && (
+        <>
+          <PanelSectionRow>
+            <H top={10}>Нове в Downloads</H>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Card>
+              {dl.map((d) => (
+                <div key={d.path} style={{ margin: "2px 0" }}>
+                  {d.kind === "zip" ? "📦" : d.kind === "filter" ? "🔎" : "📜"} {d.name}
+                  <span style={muted}>
+                    {d.kind === "zip" ? ` · ${d.builds?.length ?? 0} етап(и)` : d.kind === "filter" ? " · лут-фільтр" : d.class ? ` · ${d.class}` : ""}
+                  </span>
+                </div>
+              ))}
+            </Card>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <FButton style={{ ...btn, ...primary }} disabled={busy} onClick={installAll}>
+              {busy ? "Встановлюю…" : `Встановити все в гру (${dl.length})`}
+            </FButton>
+          </PanelSectionRow>
+        </>
+      )}
+      <PanelSectionRow>
+        <H top={10}>Білди в грі ({st.builds.length})</H>
       </PanelSectionRow>
       {st.builds.length === 0 && (
         <PanelSectionRow>
-          <div style={muted}>Ще немає. Поклади .build у ~/Downloads (браузер, режим робочого столу, ПК через мережу) або дай пряме посилання — плагін перенесе його в гру.</div>
+          <div style={muted}>Ще немає. Відкрий Mobalytics вище й натисни там «Download» — плагін сам перенесе білд у гру.</div>
         </PanelSectionRow>
       )}
       {st.builds.map((b) => (
@@ -344,36 +464,9 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           </FButton>
         </PanelSectionRow>
       ))}
-      {dl.filter((d) => !have.has(d.name)).length > 0 && (
-        <PanelSectionRow>
-          <H top={10}>Нові файли в Downloads</H>
-        </PanelSectionRow>
-      )}
-      {dl
-        .filter((d) => !have.has(d.name))
-        .map((d) => (
-          <PanelSectionRow key={d.path}>
-            <FButton style={{ ...btn, textAlign: "left" }} disabled={busy} onClick={async () => {
-              setBusy(true);
-              const r = await importDownload(d.path!).catch((e) => ({ ok: false as const, error: String(e) }));
-              setBusy(false);
-              done(r);
-            }}>
-              + {d.name} {d.class && <span style={muted}>· {d.class}</span>}
-            </FButton>
-          </PanelSectionRow>
-        ))}
       <PanelSectionRow>
-        <H top={10}>Де брати білди</H>
+        <H top={10}>Інше</H>
       </PanelSectionRow>
-      {SITES.map((s) => (
-        <PanelSectionRow key={s.name}>
-          <FButton style={{ ...btn, textAlign: "left" }} onClick={() => openWeb(s.url)}>
-            <div style={{ fontWeight: 600 }}>{s.name}</div>
-            <div style={muted}>{s.hint}</div>
-          </FButton>
-        </PanelSectionRow>
-      ))}
       <PanelSectionRow>
         <TextField label="Пряме посилання на .build (https://…)" value={url} onChange={(e) => setUrl(e.target.value)} />
       </PanelSectionRow>
@@ -385,8 +478,10 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
             setBusy(true);
             const r = await importBuild(url.trim()).catch((e) => ({ ok: false as const, error: String(e) }));
             setBusy(false);
-            if (r.ok) setUrl("");
-            done(r);
+            if (!r.ok) { err(r); return; }
+            setUrl("");
+            toast("Білд додано в гру", `${r.build.name} — дерево пасивок → Build Planner`);
+            reload();
           }}
         >
           {busy ? "Завантажую…" : "Додати за посиланням"}
