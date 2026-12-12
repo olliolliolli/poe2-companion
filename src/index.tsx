@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FButton } from "./fbutton";
 import bannerUrl from "../assets/banner.jpg";
 import iconUrl from "../assets/icon.jpg";
+import titleUrl from "../assets/title.png";
 import { useGamepadScroll } from "./scroll";
 
 // ------------------------------------------------------------------ типи й виклики бекенда
@@ -160,14 +161,9 @@ const openWeb = (url: string) => {
 /** Іконка для списку плагінів Decky. */
 const LogoP = () => <img src={iconUrl} style={{ width: "1em", height: "1em", borderRadius: "18%", display: "block" }} />;
 
-/** Значок у заголовку. */
-const LogoBadge = () => (
-  <img
-    src={iconUrl}
-    width={30}
-    height={30}
-    style={{ flex: "0 0 auto", borderRadius: 6, border: "1px solid #e0362c", boxShadow: "0 0 8px rgba(224,54,44,0.55)" }}
-  />
+/** Заголовок плагіна: широке лого «PoE2 Companion» замість значка й тексту (не переноситься у два рядки). */
+const LogoTitle = () => (
+  <img src={titleUrl} alt="PoE2 Companion" style={{ width: "100%", maxWidth: 172, height: "auto", display: "block", filter: "drop-shadow(0 0 6px rgba(224,54,44,0.35))" }} />
 );
 
 // ------------------------------------------------------------------ стилі
@@ -393,12 +389,12 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
             <div style={muted}>Ще не встановлено{f.latest ? `. Найновіша версія: ${f.latest}` : ""}</div>
           )}
           {f.reload_needed && (
-            <div style={{ color: WARN, marginTop: 6 }}>Оновлено під час гри — гра візьме після перезапуску або повторного вибору в Options → Game → Item Filter</div>
+            <div style={{ color: WARN, marginTop: 6 }}>Оновлено під час гри — перезапусти гру</div>
           )}
           {f.game?.selected ? (
             <div style={{ marginTop: 6, color: f.game.loaded === f.game.selected ? GOOD : WARN }}>
               У грі зараз: {noExt(f.game.selected)}
-              {f.game.loaded === f.game.selected ? " — завантажено ✓" : " — гра ще не завантажила (перезапусти гру)"}
+              {f.game.loaded === f.game.selected ? " ✓" : " — перезапусти гру"}
             </div>
           ) : (
             <div style={{ ...muted, marginTop: 6 }}>У грі фільтр ще не вибрано: Options → Game → Item Filter</div>
@@ -416,11 +412,6 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           <Dropdown selectedOption={style} rgOptions={styleOpts} onChange={(o) => setChoice({ style: o.data })} />
         </Field>
       </PanelSectionRow>
-      {differs && (
-        <PanelSectionRow>
-          <div style={{ color: WARN, fontSize: 12 }}>Вибрано «{chosen}» — натисни «Встановити вибраний»</div>
-        </PanelSectionRow>
-      )}
       <PanelSectionRow>
         <FButton style={{ ...btn, ...primary }} onClick={install}>
           {busy ? "Завантажую…" : !f.installed ? "Встановити фільтр" : differs ? "Встановити вибраний" : f.update ? "Оновити фільтр" : "Перевстановити"}
@@ -429,26 +420,25 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
       {f.installed && !f.active && !f.running && (
         <PanelSectionRow>
           <FButton style={{ ...btn, ...(f.custom_active ? {} : primary) }} onClick={() => activate(name)}>
-            Зробити «{name}» активним у грі{f.game?.selected ? ` (зараз: ${noExt(f.game.selected)})` : ""}
+            Зробити «{name}» активним
           </FButton>
         </PanelSectionRow>
       )}
       {f.custom?.name && !f.custom_active && !f.running && (
         <PanelSectionRow>
           <FButton style={{ ...btn, ...primary }} onClick={() => activate(f.custom!.name)}>
-            Зробити фільтр під білд («{f.custom.name}») активним
+            Активувати фільтр під білд
           </FButton>
         </PanelSectionRow>
       )}
       {f.running && !f.active && f.installed && (
         <PanelSectionRow>
-          <div style={{ ...muted, marginTop: 4 }}>Гра запущена: вибери «{name}» в Options → Game → Item Filter</div>
+          <div style={{ ...muted, marginTop: 4 }}>У грі: Options → Game → Item Filter</div>
         </PanelSectionRow>
       )}
       <PanelSectionRow>
         <div style={{ ...muted, marginTop: 6 }}>
-          Строгість: на початку ліги 0–1, на мапах 2–3, далі 4+. Плагін тримає один файл NeverSink — попередній варіант замінюється, гра перемикається на новий.
-          {!st.docs && " Спершу один раз запусти PoE2."}
+          Строгість: старт ліги 0–1, мапи 2–3, далі 4+.{!st.docs && " Спершу запусти PoE2."}
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
@@ -1570,9 +1560,8 @@ export default definePlugin(() => {
   return {
   name: "PoE2 Companion",
   titleView: (
-    <div className={staticClasses.Title} style={{ display: "flex", alignItems: "center", gap: "10px", paddingTop: 0 }}>
-      <LogoBadge />
-      <div style={{ fontWeight: 700, fontFamily: SERIF, color: GOLD, letterSpacing: "0.6px" }}>PoE2 Companion</div>
+    <div className={staticClasses.Title} style={{ display: "flex", alignItems: "center", paddingTop: 0, minWidth: 0 }}>
+      <LogoTitle />
     </div>
   ),
   content: <Content />,
