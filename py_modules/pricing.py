@@ -68,15 +68,14 @@ def _save_limits(st):
 
 
 def _gate(kind):
-    st = _limits()
-    now = time.time()
-    if st.get("blocked_until", 0) > now:
-        raise RateLimited(st["blocked_until"] - now)
-    gap = MIN_GAP[kind] - (now - st.get("last", {}).get(kind, 0))
+    st, now = _limits(), time.time()
+    until = min(float((st.get("blocked") or {}).get(kind, 0)), now + 7200)
+    if until > now:
+        raise RateLimited(until - now)
+    last = float((st.get("last") or {}).get(kind, 0))
+    gap = MIN_GAP[kind] - (now - last) if last <= now else 0
     if gap > 0:
-        if gap > 6:
-            raise RateLimited(gap)
-        time.sleep(gap)
+        time.sleep(min(gap, MIN_GAP[kind]))
 
 
 def _note(kind, headers):
@@ -85,7 +84,7 @@ def _note(kind, headers):
     st.setdefault("last", {})[kind] = time.time()
     rules = (headers.get("X-Rate-Limit-Ip") or "").split(",")
     state = (headers.get("X-Rate-Limit-Ip-State") or "").split(",")
-    until = st.get("blocked_until", 0)
+    until = float((st.get("blocked") or {}).get(kind, 0))
     for r, c in zip(rules, state):
         try:
             hits, period, _restrict = (int(x) for x in r.split(":"))
@@ -96,7 +95,7 @@ def _note(kind, headers):
             until = max(until, time.time() + active)
         elif cur >= hits - 1:
             until = max(until, time.time() + period)
-    st["blocked_until"] = until
+    st.setdefault("blocked", {})[kind] = until
     _save_limits(st)
 
 
@@ -125,19 +124,26 @@ def _req(url, body=None, kind=None, limit=4 << 20, timeout=10):
         if e.code == 429:
             wait = int(e.headers.get("Retry-After") or 60)
             st = _limits()
-            st["blocked_until"] = max(st.get("blocked_until", 0), time.time() + wait)
+            b = st.setdefault("blocked", {})
+            b[kind or "search"] = max(float(b.get(kind or "search", 0)), time.time() + wait)
             _save_limits(st)
             raise RateLimited(wait)
-        raise RuntimeError(f"ринок відповів {e.code}")
+        raise RuntimeError(f"{urllib.parse.urlparse(url).hostname} відповів {e.code}")
     if len(raw) > limit:
         raise RuntimeError("завелика відповідь")
-    return json.loads(raw)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise RuntimeError(f"{urllib.parse.urlparse(url).hostname} повернув не JSON — можливо, Cloudflare; спробуй пізніше") from None
 
 
 # ------------------------------------------------------------------ довідник модів
 
+BR = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")
+
+
 def _norm(text):
-    t = re.sub(r"\[[^\]|]*\|([^\]]*)\]", r"\1", text)             # [Resistances|Fire Resistance]
+    t = BR.sub(r"\1", text)                                       # [Armour], [Resistances|Fire Resistance]
     t = re.sub(r"[+-]?\d+(?:\.\d+)?", "#", t).replace("+#", "#")
     return re.sub(r"\s+", " ", t).strip().lower()
 
@@ -150,7 +156,7 @@ def stats_index():
             d = _req(f"{TRADE}/data/stats", limit=4 << 20, timeout=20)
             idx = {}
             for g in d.get("result", []):
-                if g.get("id") not in ("explicit", "pseudo", "fractured", "desecrated"):
+                if g.get("id") not in ("explicit", "pseudo"):
                     continue
                 for e in g.get("entries", []):
                     txt = e.get("text") or ""
@@ -192,8 +198,15 @@ def _value(mod):
 
 # ------------------------------------------------------------------ запит на ринок
 
-RES = re.compile(r"(?i)to (fire|cold|lightning) resistance")
-ALLRES = re.compile(r"(?i)to all elemental resistances")
+RES = re.compile(r"(?i)^\+?\d+% to (fire|cold|lightning) resistance$")
+RES2 = re.compile(r"(?i)^\+?\d+% to (fire|cold|lightning) and (fire|cold|lightning|chaos) resistances$")
+ALLRES = re.compile(r"(?i)^\+?\d+% to all elemental resistances$")
+CHAOS = re.compile(r"(?i)^\+?\d+% to chaos resistance$")
+LIFE = re.compile(r"(?i)^\+?\d+ to maximum life$")
+
+
+def _min(v, k):
+    return int(v) if v <= 9 else math.floor(v * k)             # «+3 до рівня скілів» — не 2
 
 
 def build_query(item, relax=0):
@@ -202,35 +215,37 @@ def build_query(item, relax=0):
     if not cat or item.get("unidentified"):
         return None, []
     idx = stats_index()
-    kinds = item.get("kinds") or {}
+    mods = item.get("mods") or []
+    mk = item.get("mod_kinds") or [""] * len(mods)
     life = ele = chaos = 0.0
     filters, used = [], []
     k_mul = 0.9 if not relax else 0.75
-    for m in item.get("mods") or []:
-        if kinds.get(m) in SKIP_KINDS:
+    for m0, kind in zip(mods, mk):
+        if kind in SKIP_KINDS:
             continue
+        m = BR.sub(r"\1", m0)
         v = _value(m)
-        if re.search(r"(?i)^\+?\d+ to maximum life$", m) and v:
+        if LIFE.match(m) and v:
             life += v
-            used.append(m)
-            continue
-        if RES.search(m) and v and "%" in m:
+        elif RES.match(m) and v:
             ele += v
-            used.append(m)
-            continue
-        if ALLRES.search(m) and v:
+        elif RES2.match(m) and v:
+            h = RES2.match(m)
+            ele += v
+            if h.group(2).lower() == "chaos":
+                chaos += v
+            else:
+                ele += v
+        elif ALLRES.match(m) and v:
             ele += 3 * v
-            used.append(m)
-            continue
-        if re.search(r"(?i)to chaos resistance", m) and v:
+        elif CHAOS.match(m) and v:
             chaos += v
-            used.append(m)
-            continue
-        sid, neg = _stat_id(idx, m, cat)
-        if not sid or v is None or neg:
-            continue
-        filters.append({"id": sid, "value": {"min": math.floor(v * k_mul)}})
-        used.append(m)
+        else:
+            sid, neg = _stat_id(idx, m, cat)
+            if not sid or v is None or neg:
+                continue
+            filters.append({"id": sid, "value": {"min": _min(v, k_mul)}})
+        used.append(m0)
     pseudo = []
     if life >= 30:
         pseudo.append({"id": "pseudo.pseudo_total_life", "value": {"min": math.floor(life * k_mul)}})
@@ -244,15 +259,16 @@ def build_query(item, relax=0):
     if pseudo:
         stats.append({"type": "and", "filters": pseudo})
     if filters:
+        filters = filters[:8]
         need = len(filters) - (1 if len(filters) >= 3 else 0) - relax
-        stats.append({"type": "count", "value": {"min": max(1, need)}, "filters": filters[:8]})
+        stats.append({"type": "count", "value": {"min": max(1, need)}, "filters": filters})
+    rar = "magic" if (item.get("rarity") or "").lower() == "magic" else "rare"
     q = {"query": {"status": {"option": "securable"}, "stats": stats,
                    "filters": {"type_filters": {"filters": {"category": {"option": cat},
-                                                            "rarity": {"option": "nonunique"}}},
-                               "trade_filters": {"filters": {"collapse": {"option": "true"}}}}},
+                                                            "rarity": {"option": rar}}},
+                               "trade_filters": {"filters": {"collapse": {"option": "true"}}},
+                               "misc_filters": {"filters": {"corrupted": {"option": "true" if item.get("corrupted") else "false"}}}}},
          "sort": {"price": "asc"}}
-    if item.get("corrupted"):
-        q["query"]["filters"]["misc_filters"] = {"filters": {"corrupted": {"option": "true"}}}
     return q, used
 
 
@@ -293,6 +309,8 @@ def ex_rates(league):
 
 
 def fmt_ex(lo, hi, rates):
+    if hi < 0.1:
+        return "<0.1 ex"
     div = rates.get("divine") or 0
     if div and lo >= div:
         return f"~{lo / div:.1f}–{hi / div:.1f} div" if hi / div - lo / div >= 0.1 else f"~{lo / div:.1f} div"
@@ -314,7 +332,10 @@ def price_rare(item, league):
     q, used = build_query(item)
     if not q:
         return {"ok": False, "text": "Не розпізнав моди — ціну не рахую"}
-    rates = ex_rates(league)
+    try:
+        rates = ex_rates(league)
+    except Exception:  # noqa: BLE001 — без poe.ninja рахуємо лише exalted-ціни
+        rates = {"exalted": 1.0}
     lg = urllib.parse.quote(league)
     res = _req(f"{TRADE}/search/poe2/{lg}", q, kind="search")
     if (res.get("total") or 0) < 5:
@@ -342,8 +363,9 @@ def price_rare(item, league):
     if not vals:
         return {"ok": True, "text": "Ціни у незнайомій валюті", "url": url, "total": total}
     lo, hi = _pct(vals, 0.2), _pct(vals, 0.5)
-    detail = f"{total} схожих у продажу" if len(vals) >= 3 else f"мало даних ({total} у продажу)"
-    return {"ok": True, "text": fmt_ex(lo, hi, rates), "detail": detail, "url": url, "total": total,
+    detail = (f"найдешевші схожі з миттєвим викупом · {total} у продажу" if len(vals) >= 3
+              else f"мало даних ({total} у продажу)")
+    return {"ok": True, "text": "від " + fmt_ex(lo, hi, rates), "detail": detail, "url": url, "total": total,
             "mods_used": len(used)}
 
 
@@ -355,13 +377,17 @@ def price_unique(item, league):
     d = _ninja(f"stash/current/item/overview?league={urllib.parse.quote(league)}&type={typ}")
     core = d.get("core") or {}
     mul = 1.0 if (core.get("primary") or "exalted") == "exalted" else float((core.get("rates") or {}).get("exalted") or 0)
+    if item.get("unidentified") or (item.get("name") or "") == (item.get("base") or ""):
+        return {"ok": True, "text": "Ідентифікуй предмет", "detail": "Унікальний без назви — ціну видно після ідентифікації"}
     name = (item.get("name") or "").lower()
     hits = [ln for ln in d.get("lines") or [] if str(ln.get("name") or "").lower() == name]
+    same = [h for h in hits if bool(h.get("corrupted")) == bool(item.get("corrupted"))]
+    hits = [h for h in (same or hits) if int(h.get("listingCount") or 0) >= 2] or (same or hits)
     if not hits:
         return {"ok": True, "text": "Немає на poe.ninja", "detail": "Рідкісний унік або нова ліга"}
     vals = [float(h.get("primaryValue") or 0) * mul for h in hits]
     rates = ex_rates(league)
-    h = hits[0]
+    h = max(hits, key=lambda x: int(x.get("listingCount") or 0))
     ch = (h.get("sparkLine") or {}).get("totalChange")
     detail = f"{int(h.get('listingCount') or 0)} у продажу" + (f" · {ch:+.0f}% за 7 дн." if isinstance(ch, (int, float)) else "")
     return {"ok": True, "text": fmt_ex(min(vals), max(vals), rates), "detail": detail, "source": "poe.ninja"}
@@ -373,6 +399,8 @@ def price_stack(item, league):
     for typ in EXCHANGE_TYPES:
         try:
             d = _ninja(f"exchange/current/overview?league={urllib.parse.quote(league)}&type={typ}")
+        except urllib.error.URLError:
+            break                                      # немає мережі — не чекати 12 таймаутів
         except Exception:  # noqa: BLE001
             continue
         names = {i["id"]: str(i.get("name") or "").lower() for i in (d.get("items") or []) + ((d.get("core") or {}).get("items") or [])}
@@ -388,15 +416,21 @@ def price_item(item, league):
     rarity = (item.get("rarity") or "").lower()
     try:
         if league.startswith("SSF") or " SSF" in league:
-            return {"ok": False, "text": "SSF — торгівлі немає"}
+            return {"ok": False, "text": "SSF — торгівлі немає", "quiet": True}
+        if rarity in ("normal", ""):
+            return {"ok": False, "text": "Звичайний предмет — ціни немає", "quiet": True}
         if rarity == "unique":
             return price_unique(item, league)
         if rarity in ("currency", "gem") or "gem" in (item.get("cls") or "").lower():
             return price_stack(item, league)
         if rarity in ("rare", "magic"):
             return price_rare(item, league)
-        return {"ok": False, "text": "Звичайний предмет — ціни немає"}
+        return {"ok": False, "text": "Ціну для цього типу не рахую", "quiet": True}
     except RateLimited as e:
         return {"ok": False, "text": f"Ліміт ринку — ще {e.wait} с", "wait": e.wait}
+    except urllib.error.URLError:
+        return {"ok": False, "text": "Немає зв'язку з сервером цін"}
+    except TimeoutError:
+        return {"ok": False, "text": "Сервер цін не відповів"}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "text": f"Не вдалося: {e}"}

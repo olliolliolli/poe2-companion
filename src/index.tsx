@@ -1066,13 +1066,16 @@ function ItemsTab() {
         </FButton>
       </PanelSectionRow>
       <PanelSectionRow>
+        <div style={{ ...muted, marginBottom: 2 }}>Ціни — для ліги {"«Conquerors of Wraeclast»"} (софткор); для HC і SSF поки не рахуються окремо.</div>
+      </PanelSectionRow>
+      <PanelSectionRow>
         <FButton style={btn} onClick={() => run(async () => { await setItemCompare(!st?.enabled); })}>
           {st?.enabled ? "Вимкнути порівняння" : "Увімкнути порівняння"}
         </FButton>
       </PanelSectionRow>
       <PanelSectionRow>
         <FButton style={btn} onClick={() => run(async () => { await setPriceCheck(!(st?.price ?? true)); })}>
-          {st?.price ?? true ? "Ціну показувати: так" : "Ціну показувати: ні"}
+          {st?.price ?? true ? "Ціну показувати: так" : "Ціну показувати: ні"} <span style={muted}>(працює разом із порівнянням)</span>
         </FButton>
       </PanelSectionRow>
       {st?.last_price && (

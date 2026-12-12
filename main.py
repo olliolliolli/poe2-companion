@@ -205,16 +205,34 @@ class Plugin:
         self.league_c = (lg, time.time())
         return lg
 
+    async def _price_worker(self):
+        self.price_busy = True
+        try:
+            while getattr(self, "price_text", None):
+                text, self.price_text = self.price_text, None    # перемагає останній предмет
+                try:
+                    pr = await _run(self._on_price, text)
+                    if not pr.get("quiet"):
+                        await decky.emit("p2c_price", pr)
+                except Exception as e:  # noqa: BLE001
+                    decky.logger.warning(f"ціна предмета: {e!r}")
+        finally:
+            self.price_busy = False
+
     def _on_price(self, text):
+        import hashlib
+        key = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+        c = getattr(self, "price_c", None)
+        if c and c[0] == key and time.time() - c[1]["t"] < 300:
+            return c[1]                                     # той самий предмет ще раз — без нових запитів
         item = IT.parse_item(text)
         res = PR.price_item(item, self._league())
         res["title"] = item.get("name") or item.get("base") or "Предмет"
         res["t"] = int(time.time())
         self.last_price = res
+        if res.get("ok"):
+            self.price_c = (key, res)
         return res
-
-    async def open_trade(self):
-        return _ok(url=(getattr(self, "last_price", None) or {}).get("url", ""))
 
     def _on_item(self, text):
         self.seen_items = getattr(self, "seen_items", 0) + 1
@@ -269,11 +287,9 @@ class Plugin:
                     except Exception as e:  # noqa: BLE001
                         decky.logger.warning(f"оцінка предмета: {e!r}")
                     if self._item_settings().get("price", True):
-                        try:
-                            pr = await _run(self._on_price, msg["item"])
-                            await decky.emit("p2c_price", pr)
-                        except Exception as e:  # noqa: BLE001
-                            decky.logger.warning(f"ціна предмета: {e!r}")
+                        self.price_text = msg["item"]          # ціну рахуємо окремо: вердикт наступного не чекає
+                        if not getattr(self, "price_busy", False):
+                            asyncio.get_event_loop().create_task(self._price_worker())
                 elif msg.get("ready"):
                     self.clip_fails = 0
                 elif msg.get("error"):

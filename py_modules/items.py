@@ -11,6 +11,7 @@ TAGS = re.compile(r"\s*\((implicit|rune|enchant|desecrated|fractured|crafted|aug
 # розширений текст (PoE2 1.0 копіює його і звичайним Ctrl+C):
 #   { Prefix Modifier "Rotund" (Tier: 7) — Life }
 #   +110(100-119) to maximum Life
+BR = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")          # [Armour], [Resistances|Fire Resistance]
 ADV_HDR = re.compile(r'^\{\s*(?P<kind>[^"{}]*?Modifier)(?:\s+"(?P<name>[^"]*)")?(?:\s*\(Tier:\s*(?P<tier>\d+)\))?[^}]*\}$')
 RANGE = re.compile(r"(\d+(?:\.\d+)?)\((?:-?\d+(?:\.\d+)?)-(?:-?\d+(?:\.\d+)?)\)")
 
@@ -79,13 +80,13 @@ def parse_item(text):
             h = ADV_HDR.match(ln)
             if h:
                 tier = int(h.group("tier")) if h.group("tier") else None
-                w = (h.group("kind") or "").split()[0].lower() if h.group("kind") else ""
-                hkind = w if w in ("implicit", "rune", "enchant", "desecrated", "fractured", "crafted") else "explicit"
+                hkind = next((w for w in (h.group("kind") or "").lower().split()
+                              if w in ("implicit", "rune", "enchant", "desecrated", "fractured", "crafted")), "explicit")
                 continue                          # заголовок моду — тир і тип для наступних рядків
             if ln.startswith("{"):
                 tier, hkind = None, None
                 continue
-            ln = RANGE.sub(r"\1", ln).replace(" — Unscalable Value", "")
+            ln = BR.sub(r"\1", RANGE.sub(r"\1", ln).replace(" — Unscalable Value", ""))
             tag = TAGS.search(ln)
             clean = TAGS.sub("", ln)
             if tier is not None:
@@ -94,9 +95,7 @@ def parse_item(text):
                 continue                         # властивість (Physical Damage: …), не мод
             if len(ln) < 120 and not ln.startswith("Place into") and not ln.startswith("Right click"):
                 it["mods"].append(clean)
-                kind = tag.group(1).lower() if tag else hkind
-                if kind:
-                    it.setdefault("kinds", {})[clean] = kind
+                it.setdefault("mod_kinds", []).append(tag.group(1).lower() if tag else (hkind or ""))
     return it
 
 
