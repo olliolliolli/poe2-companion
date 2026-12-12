@@ -491,6 +491,9 @@ class Plugin:
             pass
         self.now_c = None
         self.ovl_last = None
+        ev = getattr(self, "ovl_wake", None)
+        if ev:
+            ev.set()                              # перемалювати оверлей новою мовою одразу
         return _ok(lang=code)
 
     async def _unload(self):

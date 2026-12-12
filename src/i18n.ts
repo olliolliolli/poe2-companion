@@ -7,6 +7,7 @@ export const LANG: "uk" | "en" = loc.startsWith("uk") ? "uk" : "en";
 
 export function t(s: string, vars?: Record<string, string | number | undefined | null>): string {
   let out = LANG === "uk" ? s : EN[s] ?? s;
-  if (vars) for (const k of Object.keys(vars)) out = out.split(`{${k}}`).join(String(vars[k] ?? ""));
+  // один прохід: {x} усередині підставленого значення (назва білда тощо) не замінюється вдруге
+  if (vars) out = out.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k] ?? "") : m));
   return out;
 }

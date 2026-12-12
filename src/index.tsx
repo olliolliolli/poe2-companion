@@ -167,7 +167,9 @@ const LogoP = () => (
     ref={(el) => {
       const row = el?.parentElement;
       if (!el || !row || row.parentElement?.tagName !== "BUTTON") return;
-      for (const c of Array.from(row.children)) if (c !== el) (c as HTMLElement).style.display = "none";
+      // лише назву: значок оновлення Decky (NotificationBadge) у цьому ж рядку має лишитися видимим
+      for (const c of Array.from(row.children))
+        if (c !== el && c.textContent?.trim() === "PoE2 Companion") (c as HTMLElement).style.display = "none";
       row.style.justifyContent = "center";
       (row.parentElement as HTMLElement).style.padding = "4px 8px";
     }}

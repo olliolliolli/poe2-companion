@@ -88,6 +88,20 @@ class I18n(unittest.TestCase):
             i18n.set_lang("uk")
         self.assertIn("Бос", " ".join(P.zone_guide("Clearfell")["tips"]))
 
+    def test_edge_whitespace_matches(self):
+        """Пробіл на початку/в кінці ключа має бути й у перекладі — інакше речення злипаються."""
+        def edge(x):
+            return (x[:1].isspace(), x[-1:].isspace())
+        bad = [k for d in (PY_EN, _ts_en()) for k, v in d.items() if edge(k) != edge(v)]
+        self.assertEqual(bad, [])
+
+    def test_single_pass_substitution(self):
+        try:
+            i18n.set_lang("uk")
+            self.assertEqual(i18n.t("{a} і {b}", a="{b}", b="x"), "{b} і x")
+        finally:
+            i18n.set_lang("uk")
+
     def test_switch(self):
         try:
             self.assertEqual(i18n.set_lang("english"), "en")
