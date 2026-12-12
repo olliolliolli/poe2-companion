@@ -569,6 +569,13 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(P.migrate_filter_name(self.docs), "")
         self.assertTrue(os.path.isfile(os.path.join(self.docs, "Decky.filter")))
 
+    def test_summary_base_class_and_link(self):
+        b = P.save_build(json.dumps({"name": "Lvl 1-23 - T", "ascendancy": "Duelist1",
+                                     "link": "https://mobalytics.gg/x"}), "x", self.docs)
+        s = P.list_builds(self.docs)[0]
+        self.assertEqual((s["base"], s["class"], s["link"]), ("Duelist", "Master at Arms", "https://mobalytics.gg/x"))
+        self.assertEqual(b["file"], "x.build")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,7 +20,7 @@ import { useGamepadScroll } from "./scroll";
 // ------------------------------------------------------------------ типи й виклики бекенда
 
 type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
-type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string; link?: string };
+type BuildSum = { file: string; name: string; class?: string; base?: string; author?: string; t?: number; path?: string; link?: string };
 type FilterSt = { name?: string; installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
   game?: { selected: string; loaded: string }; custom?: { name: string; t: number };
   running?: boolean; active?: boolean; custom_active?: boolean; reload_needed?: boolean; switched?: string };
@@ -63,10 +63,14 @@ let ticking = false;
 const failed = new Set<string>();
 const bundleListeners = new Set<(b: Bundle) => void>();
 
-function stages(n: number) {
+function plural(n: number, one: string, few: string, many: string) {
   const m10 = n % 10, m100 = n % 100;
-  const w = m10 === 1 && m100 !== 11 ? "етап" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "етапи" : "етапів";
+  const w = m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
   return `${n} ${w}`;
+}
+
+function stages(n: number) {
+  return plural(n, "етап", "етапи", "етапів");
 }
 
 function updText(u: Upd[] | undefined) {
@@ -468,6 +472,105 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
   );
 }
 
+// ------------------------------------------------------------------ «Білди в грі» за класами
+
+const openClasses = new Set<string>();      // поза компонентом: Decky перемонтовує вміст меню
+
+/** Етапи одного білда (одне посилання на сайт або спільна назва) — разом. */
+function groupBuilds(list: BuildSum[]) {
+  const by = new Map<string, BuildSum[]>();
+  for (const b of list) {
+    const key = b.link || b.name.replace(/^(Act\s*\d+|Lvl\s*\d+-\d+|Early Endgame|Endgame|Leveling|Campaign)\s-\s/i, "");
+    by.set(key, [...(by.get(key) ?? []), b]);
+  }
+  return [...by.values()].map((items) => {
+    const names = items.map((x) => x.name);
+    const rest = (n: string) => n.split(" - ").slice(1).join(" - ");
+    // заголовок — найповніша назва етапу (без «...», яким обрізано довгі назви)
+    const title =
+      items.length > 1
+        ? names.map(rest).filter(Boolean).sort((a, b) => Number(a.endsWith("...")) - Number(b.endsWith("...")) || b.length - a.length)[0] || names[0]
+        : names[0];
+    return { title, items: items.sort((a, b) => stageOrder(a.name) - stageOrder(b.name)) };
+  });
+}
+
+function stageOrder(n: string) {
+  const m = /Lvl\s*(\d+)/i.exec(n);
+  if (m) return Number(m[1]);
+  if (/^Act\s*(\d+)/i.test(n)) return Number(/\d+/.exec(n)![0]);
+  if (/^Early Endgame/i.test(n)) return 900;
+  if (/^Endgame/i.test(n)) return 950;
+  return 500;
+}
+
+function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: string) => void }) {
+  const [, force] = useState(0);
+  const classes = new Map<string, BuildSum[]>();
+  for (const b of builds) {
+    const c = b.base || "Без класу";
+    classes.set(c, [...(classes.get(c) ?? []), b]);
+  }
+  const sorted = [...classes.entries()].sort(([a], [b]) => (a === "Без класу" ? 1 : b === "Без класу" ? -1 : a.localeCompare(b)));
+  return (
+    <>
+      {sorted.map(([cls, list]) => {
+        const on = openClasses.has(cls);
+        const groups = groupBuilds(list);
+        const ascs = [...new Set(list.map((b) => b.class).filter(Boolean))].join(", ");
+        return (
+          <div key={cls}>
+            <PanelSectionRow>
+              <FButton
+                style={{ ...btn, ...(on ? primary : {}), textAlign: "left" }}
+                onClick={() => {
+                  on ? openClasses.delete(cls) : openClasses.add(cls);
+                  force((x) => x + 1);
+                }}
+              >
+                <div style={{ fontWeight: 700 }}>
+                  {on ? "▾" : "▸"} {cls} · {plural(groups.length, "білд", "білди", "білдів")}
+                </div>
+                {ascs && <div style={{ ...muted, color: on ? "#f0dcc0" : muted.color }}>{ascs}</div>}
+              </FButton>
+            </PanelSectionRow>
+            {on &&
+              groups.map((g) =>
+                g.items.length === 1 ? (
+                  <PanelSectionRow key={g.items[0].file}>
+                    <div style={{ paddingLeft: 12 }}>
+                      <FButton style={{ ...btn, textAlign: "left" }} onClick={() => open(g.items[0].file)}>
+                        <div style={{ fontWeight: 600 }}>{g.items[0].name}</div>
+                        {g.items[0].author && <div style={muted}>{g.items[0].author}</div>}
+                      </FButton>
+                    </div>
+                  </PanelSectionRow>
+                ) : (
+                  <div key={g.title + g.items[0].file}>
+                    <PanelSectionRow>
+                      <div style={{ marginLeft: 12, marginTop: 6, color: GOLD, fontFamily: SERIF, fontWeight: 700 }}>
+                        {g.title} <span style={muted}>· {stages(g.items.length)}{g.items[0].author ? ` · ${g.items[0].author}` : ""}</span>
+                      </div>
+                    </PanelSectionRow>
+                    {g.items.map((b) => (
+                      <PanelSectionRow key={b.file}>
+                        <div style={{ paddingLeft: 12 }}>
+                          <FButton style={{ ...btn, textAlign: "left", padding: "6px 10px" }} onClick={() => open(b.file)}>
+                            {b.name.split(" - ")[0]}
+                          </FButton>
+                        </div>
+                      </PanelSectionRow>
+                    ))}
+                  </div>
+                ),
+              )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 const SITES = [
   {
     name: "Mobalytics — найкращі білди",
@@ -601,14 +704,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           <div style={muted}>Ще немає. Відкрий Mobalytics вище й натисни там «Download» — плагін сам перенесе білд у гру.</div>
         </PanelSectionRow>
       )}
-      {st.builds.map((b) => (
-        <PanelSectionRow key={b.file}>
-          <FButton style={{ ...btn, textAlign: "left" }} onClick={() => open(b.file)}>
-            <div style={{ fontWeight: 600 }}>{b.name}</div>
-            {b.class && <div style={muted}>{b.class}</div>}
-          </FButton>
-        </PanelSectionRow>
-      ))}
+      <BuildsByClass builds={st.builds} open={open} />
       <PanelSectionRow>
         <H top={10}>Інше</H>
       </PanelSectionRow>
