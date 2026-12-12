@@ -576,6 +576,24 @@ class CoreTests(unittest.TestCase):
         self.assertEqual((s["base"], s["class"], s["link"]), ("Duelist", "Master at Arms", "https://mobalytics.gg/x"))
         self.assertEqual(b["file"], "x.build")
 
+    def test_build_now_tracker(self):
+        b = {"name": "Lvl 1-23 - T", "ascendancy": "Duelist1",
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemCyclone", "level_interval": [10, 100],
+                         "support_skills": ["Metadata/Items/Gems/SupportGemBrutality"]},
+                        {"id": "Metadata/Items/Gems/SkillGemShieldCharge", "level_interval": [14, 100]},
+                        {"id": "Metadata/Items/Gems/SkillGemTrinity", "level_interval": [58, 100]}],
+             "inventory_slots": [{"inventory_id": "Weapon1", "level_interval": [1, 100], "additional_text": "Keen Greatsword\n1. +# Life"},
+                                 {"inventory_id": "Helm1", "unique_name": "Blood Price", "level_interval": [30, 100]}],
+             "passives": [{"id": "x", "level_interval": [10, 20], "additional_text": "<red>{Take Strength}"}]}
+        P.save_build(json.dumps(b), "Lvl 1-23 - T", self.docs)
+        t = P.build_now(12, "Duelist", self.docs)
+        self.assertEqual([g["name"] for g in t["now"]], ["Cyclone"])
+        self.assertEqual(t["now"][0]["supports"], ["Brutality"])
+        self.assertEqual([g["name"] for g in t["soon"]], ["Shield Charge"])
+        self.assertEqual(t["gear"], [{"slot": "Зброя", "unique": "", "hint": "Keen Greatsword"}])
+        self.assertEqual(t["notes"], ["Take Strength"])
+        self.assertIsNone(P.build_now(12, "Witch", self.docs))
+
 
 if __name__ == "__main__":
     unittest.main()

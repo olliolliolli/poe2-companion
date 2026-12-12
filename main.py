@@ -119,6 +119,7 @@ class Plugin:
             lines = await _run(P.tail_lines, P.client_source(loc["client"]))
             st = await _run(P.parse_client, P.session_lines(lines))
             st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"], st.get("cls"))
+            st["tracker"] = await _run(P.build_now, st.get("level"), st.get("cls"), loc["docs"])
             st.pop("whispers", None)
             return _ok(found=True, running=True, **st)
         except Exception as e:  # noqa: BLE001

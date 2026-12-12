@@ -34,8 +34,10 @@ type Plan = {
   gear: { slot: string; lv: [number, number]; unique: string; note: string }[];
   passives_total: number;
 };
+type Gem = { name: string; supports: string[]; from: number; to: number };
+type Tracker = { build: string; level: number; now: Gem[]; soon: Gem[]; gear: { slot: string; unique: string; hint: string }[]; notes: string[] };
 type Client = {
-  found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
+  found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; tracker?: Tracker | null; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
 };
 type Prices = { league: string; primary: string; rates: Record<string, number>; t?: number; lines: { id: string; name: string; value: number; change: number | null }[] };
@@ -800,6 +802,66 @@ function NowCard() {
           {(c.deaths ?? 0) > 0 && <div style={{ ...muted, marginTop: 4 }}>Смертей за сесію: {c.deaths}</div>}
         </Card>
       </PanelSectionRow>
+      {c.tracker && <TrackerCard t={c.tracker} />}
+    </>
+  );
+}
+
+/** Трекер білда: що потрібно саме зараз і що відкриється найближчими рівнями. */
+function TrackerCard({ t }: { t: Tracker }) {
+  const gem = (g: Gem) => (
+    <div key={g.name + g.from} style={{ marginTop: 3 }}>
+      <b>{g.name}</b>
+      {g.supports.length > 0 && <span style={muted}> + {g.supports.join(", ")}</span>}
+    </div>
+  );
+  return (
+    <>
+      <PanelSectionRow>
+        <H top={10}>Трекер білда · рівень {t.level}</H>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Card>
+          <div style={muted}>За білдом «{t.build}»</div>
+          {t.now.length > 0 && (
+            <>
+              <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>Геми зараз</div>
+              {t.now.map(gem)}
+            </>
+          )}
+          {t.soon.length > 0 && (
+            <>
+              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>Скоро</div>
+              {t.soon.map((g) => (
+                <div key={g.name + g.from} style={{ marginTop: 3 }}>
+                  <span style={{ color: WARN }}>з {g.from} рів.:</span> <b>{g.name}</b>
+                  {g.supports.length > 0 && <span style={muted}> + {g.supports.join(", ")}</span>}
+                </div>
+              ))}
+            </>
+          )}
+          {t.gear.length > 0 && (
+            <>
+              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>Спорядження</div>
+              {t.gear.map((g, i) => (
+                <div key={i} style={{ marginTop: 2 }}>
+                  <span style={muted}>{g.slot}:</span> {g.unique ? <span style={{ color: "#d9853b" }}>{g.unique}</span> : g.hint || "—"}
+                </div>
+              ))}
+            </>
+          )}
+          {t.notes.length > 0 && (
+            <>
+              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>Поради до пасивок</div>
+              {t.notes.map((n, i) => (
+                <div key={i} style={{ ...muted, marginTop: 2 }}>
+                  {n}
+                </div>
+              ))}
+            </>
+          )}
+        </Card>
+      </PanelSectionRow>
     </>
   );
 }
@@ -1243,6 +1305,7 @@ function Content() {
 
 let stageTimer = 0;
 let lastChar = "";
+let lastLevel = 0;
 let latestSeen = "";
 let lastStage = "";
 
@@ -1256,11 +1319,21 @@ function stageWatch() {
       if ((r.char || "") !== lastChar) {
         lastChar = r.char || "";                // інший персонаж — без хибного тосту «новий етап»
         lastStage = "";
+        lastLevel = 0;
       }
       const n = r.stage?.name || "";
       if (n && lastStage && n !== lastStage)
         toast(`Рівень ${r.level}: новий етап білда`, `Дерево пасивок → Build Planner → «${n}»`);
       if (n) lastStage = n;
+      // новий гем за білдом саме на цьому рівні
+      const lv = r.level ?? 0;
+      if (lv && lastLevel && lv > lastLevel) {
+        const fresh = (r.tracker?.now ?? []).filter((g) => g.from > lastLevel && g.from <= lv);
+        if (fresh.length)
+          toast(`Рівень ${lv}: візьми ${fresh.map((g) => g.name).join(", ")}`,
+            fresh.map((g) => (g.supports.length ? `${g.name} + ${g.supports.join(", ")}` : g.name)).join(" · "));
+      }
+      if (lv) lastLevel = lv;
     })
     .catch(() => undefined);
 }

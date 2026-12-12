@@ -560,6 +560,8 @@ def gem_name(gid):
     g = str(gid).rsplit("/", 1)[-1]
     g = re.sub(r"^(SkillGem|SupportGem|Support|SkillGem_)", "", g)
     g = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", g).replace("_", " ").strip()
+    g = re.sub(r"(?<=\w) (Of|The|And|To|In|On)(?= )", lambda m: " " + m.group(1).lower(), g)   # Herald of Blood
+    g = re.sub(r" (Two|Three)$", lambda m: {" Two": " II", " Three": " III"}[m.group(0)], g)      # Ice Bite II
     return g or str(gid)
 
 
@@ -1073,6 +1075,67 @@ def stage_for(level, docs=None, cls=None):
             elif not best and re.search(r"(?i)\bendgame\b", n):
                 best = {"name": n, "file": b["file"]}
     return exact or best
+
+
+SLOT_UA = {"Weapon1": "Зброя", "Weapon2": "Друга рука", "Offhand1": "Друга рука", "Offhand2": "Друга рука",
+           "Helm1": "Шолом", "BodyArmour1": "Броня", "Gloves1": "Рукавиці", "Boots1": "Чоботи", "Amulet1": "Амулет",
+           "Ring1": "Кільце", "Ring2": "Кільце 2", "Belt1": "Пояс", "Flask1": "Фласка", "Charm1": "Чарм"}
+
+
+def _build_for(level, docs, cls):
+    """(дані білда, назва) — етап під рівень свого класу, інакше найсвіжіший білд цього класу."""
+    st = stage_for(level, docs, cls)
+    cand = [st["file"]] if st else []
+    if not cand:
+        for b in list_builds(docs):
+            base = (b.get("base") or "").lower()
+            if not cls or not base or base == str(cls).lower():
+                cand.append(b["file"])
+                break
+    if not cand:
+        return None, ""
+    data = load_json(os.path.join(builds_dir(docs), cand[0]), None)
+    return (data if isinstance(data, dict) else None), os.path.splitext(cand[0])[0]
+
+
+def build_now(level, cls=None, docs=None, ahead=6):
+    """Трекер білда «що потрібно зараз»: геми (з сапортами), що відкриється найближчими рівнями,
+    поради до спорядження для цього рівня, нотатки до пасивок."""
+    if not level:
+        return None
+    docs = docs or locate()["docs"]
+    data, name = _build_for(level, docs, cls)
+    if not data:
+        return None
+    now, soon = [], []
+    for s in data.get("skills") or []:
+        d = s if isinstance(s, dict) else {"id": s}
+        a, b = _interval(d)
+        sups = [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]
+        e = {"name": gem_name(d.get("id", "")), "supports": sups, "from": a, "to": b}
+        if a <= level <= b:
+            now.append(e)
+        elif level < a <= level + ahead:
+            soon.append(e)
+    gear = []
+    for g in data.get("inventory_slots") or data.get("items") or []:
+        if not isinstance(g, dict):
+            continue
+        a, b = _interval(g)
+        if not (a <= level <= b):
+            continue
+        txt = plain(g.get("additional_text") or "")
+        first = txt.split("\n")[0] if txt else ""
+        gear.append({"slot": SLOT_UA.get(g.get("inventory_id"), g.get("inventory_id") or ""),
+                     "unique": g.get("unique_name") or "", "hint": first[:60]})
+    notes = []
+    for p in data.get("passives") or []:
+        if isinstance(p, dict) and p.get("additional_text"):
+            a, b = _interval(p)
+            if a <= level <= b or level < a <= level + ahead:
+                notes.append(plain(p["additional_text"])[:140])
+    return {"build": name, "level": level, "now": now[:12], "soon": sorted(soon, key=lambda x: x["from"])[:8],
+            "gear": gear[:12], "notes": notes[:6]}
 
 
 def session_lines(lines):
