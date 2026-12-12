@@ -7,7 +7,6 @@ import {
   PanelSection,
   PanelSectionRow,
   TextField,
-  ToggleField,
   showModal,
   staticClasses,
   useQuickAccessVisible,
@@ -194,6 +193,45 @@ const primary: React.CSSProperties = {
 };
 const btn: React.CSSProperties = { ...dark, width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
 const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? "весь час" : x[1] >= 100 ? `з ${x[0]} рівня` : `рівні ${x[0]}–${x[1]}`);
+
+/** Перемикач у кольорах PoE2: багряна доріжка й золотий бігунок, коли увімкнено; фокус — як у наших кнопок. */
+function PToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <FButton
+      style={{ ...btn, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left" }}
+      onClick={() => onChange(!checked)}
+    >
+      <span style={{ fontFamily: SERIF, fontWeight: 700, color: checked ? GOLD : BONE }}>{label}</span>
+      <span
+        style={{
+          position: "relative",
+          flex: "0 0 auto",
+          width: 44,
+          height: 22,
+          borderRadius: 11,
+          background: checked ? `linear-gradient(180deg, ${RED_HI}, #6a0e0b)` : "linear-gradient(180deg, #1a0d0b, #2b1411)",
+          border: `1px solid ${checked ? GOLD : "#5a1d18"}`,
+          boxShadow: checked ? "0 0 8px rgba(224,54,44,0.7), inset 0 1px 2px rgba(0,0,0,0.5)" : "inset 0 1px 3px rgba(0,0,0,0.8)",
+          transition: "background 0.15s, border-color 0.15s",
+        }}
+      >
+        <span
+          style={{
+            position: "absolute",
+            top: 2,
+            left: checked ? 24 : 2,
+            width: 16,
+            height: 16,
+            borderRadius: "50%",
+            background: checked ? `radial-gradient(circle at 35% 35%, #f6e7c9, ${GOLD} 60%, #8a6a2e)` : "radial-gradient(circle at 35% 35%, #8b7d6a, #4a3f35)",
+            boxShadow: "0 1px 3px rgba(0,0,0,0.8)",
+            transition: "left 0.15s",
+          }}
+        />
+      </span>
+    </FButton>
+  );
+}
 
 function InfoRow({ children, style }: { children: any; style?: React.CSSProperties }) {
   const [f, setF] = useState(false);
@@ -794,7 +832,7 @@ function OverlayCard() {
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <ToggleField label="Оверлей у грі" checked={o.enabled} onChange={(v) => set("enabled", v)} />
+        <PToggle label="Оверлей у грі" checked={o.enabled} onChange={(v) => set("enabled", v)} />
       </PanelSectionRow>
       {o.enabled && o.perf && (
         <PanelSectionRow>
