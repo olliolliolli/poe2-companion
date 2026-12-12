@@ -179,7 +179,9 @@ LUAJIT = shutil.which("luajit")
 POB_READY = os.path.isdir(os.path.join(pob.POB_DIR, "src")) and os.path.isfile(os.path.join(pob.POB_DIR, "passives.lua"))
 
 
-@unittest.skipUnless(LUAJIT and POB_READY, "потрібні luajit і bin/pob (tools/fetch_pob.sh)")
+# У CI (ubuntu, luajit з apt) PoB не стартує — інтеграційний тест ганяємо на пристрої (POB_INTEGRATION=1 у CI вмикає примусово)
+@unittest.skipUnless(LUAJIT and POB_READY and (not os.environ.get("CI") or os.environ.get("POB_INTEGRATION")),
+                     "потрібні luajit і bin/pob (tools/fetch_pob.sh); у CI — лише з POB_INTEGRATION=1")
 class Integration(unittest.TestCase):
     BUILD = {"ascendancy": "Witch1",
              "passives": [{"id": x} for x in ("energy_shield34_", "energy_shield11", "remnant14", "spell_criticals2__",
