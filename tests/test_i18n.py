@@ -30,7 +30,7 @@ def _py_keys():
 def _ts_keys():
     src = open(os.path.join(ROOT, "src", "index.tsx"), encoding="utf-8").read()
     out = []
-    for m in re.finditer(r'\bt\(\s*("(?:[^"\]|\.)*"|\'(?:[^\'\]|\.)*\'|`(?:[^`\$]|\.)*`)', src):
+    for m in re.finditer(r'\bt\(\s*("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\$]|\\.)*`)', src):
         lit = m.group(1)
         out.append(ast.literal_eval(lit) if lit[0] != "`" else lit[1:-1])
     return out
@@ -40,7 +40,7 @@ def _ts_en():
     src = open(os.path.join(ROOT, "src", "i18n_en.ts"), encoding="utf-8").read()
     body = src[src.index("{") + 1:src.rindex("}")]
     d = {}
-    for m in re.finditer(r'^\s*("(?:[^"\]|\.)*")\s*:\s*("(?:[^"\]|\.)*")\s*,?\s*$', body, re.M):
+    for m in re.finditer(r'^\s*("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*")\s*,?\s*$', body, re.M):
         d[ast.literal_eval(m.group(1))] = ast.literal_eval(m.group(2))
     return d
 
