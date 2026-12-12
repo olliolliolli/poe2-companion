@@ -91,8 +91,10 @@ def parse_item(text):
             clean = TAGS.sub("", ln)
             if tier is not None:
                 it.setdefault("tiers", {})[clean] = tier
-            if re.match(r"^[A-Z][A-Za-z ]+: ", ln) and not ln.startswith("Grants Skill:"):
-                continue                         # властивість (Physical Damage: …), не мод
+            pm = re.match(r"^([A-Z][A-Za-z ]+): (.+)$", ln)
+            if pm and not ln.startswith("Grants Skill:"):
+                it.setdefault("props", {})[pm.group(1)] = TAGS.sub("", pm.group(2))
+                continue                         # властивість (Physical Damage: …, Pack Size: …), не мод
             if len(ln) < 120 and not ln.startswith("Place into") and not ln.startswith("Right click"):
                 it["mods"].append(clean)
                 it.setdefault("mod_kinds", []).append(tag.group(1).lower() if tag else (hkind or ""))
@@ -162,6 +164,9 @@ def evaluate(item, build, level=None):
     name = item.get("name") or item.get("base") or "Предмет"
     cls = (item.get("cls") or "").lower()
     lines = []
+    if cls == "waystones":
+        import waystones as WS
+        return WS.evaluate(item, build)
     if not build:
         return {"verdict": "unknown", "title": name, "lines": ["Немає білда для порівняння — встанови білд у «Білди»"]}
     if "gem" in cls:

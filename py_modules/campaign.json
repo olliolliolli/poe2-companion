@@ -1,0 +1,547 @@
+{
+ "_about": "Кампанія PoE2 1.0 — коротко власними словами. Джерела: poe2db.tw Act_1..6, outputlag 1.0. «?» — не підтверджено двома джерелами.",
+ "The Riverbank": {
+  "act": 1,
+  "tips": [
+   "Бос The Bloated Miller",
+   "Далі — табір Clearfell Encampment"
+  ],
+  "rewards": [
+   "Uncut Skill Gem"
+  ]
+ },
+ "Clearfell Encampment": {
+  "act": 1,
+  "tips": [
+   "Місто: поговори з Renly та Una, візьми квести"
+  ],
+  "rewards": []
+ },
+ "Clearfell": {
+  "act": 1,
+  "tips": [
+   "Бос Beira of the Rotten Pack",
+   "Далі — Mud Burrow"
+  ],
+  "rewards": [
+   "+10% до опору холоду (Beira)"
+  ]
+ },
+ "Mud Burrow": {
+  "act": 1,
+  "tips": [
+   "Бос The Devourer (необов'язковий)",
+   "Квест Treacherous Ground"
+  ],
+  "rewards": [
+   "Uncut Support Gem"
+  ]
+ },
+ "The Grelwood": {
+  "act": 1,
+  "tips": [
+   "Areagne, Forgotten Witch — сапорт-гем за перше вбивство",
+   "Збери Runed Spikes (квест Secrets in the Dark)"
+  ],
+  "rewards": [
+   "Uncut Support Gem"
+  ]
+ },
+ "The Red Vale": {
+  "act": 1,
+  "tips": [
+   "Бос The Rust King",
+   "Далі — The Grim Tangle"
+  ],
+  "rewards": []
+ },
+ "The Grim Tangle": {
+  "act": 1,
+  "tips": [
+   "Ervig, the Rotten Druid (необов'язковий)",
+   "Квест The Mysterious Shade"
+  ],
+  "rewards": []
+ },
+ "Cemetery of the Eternals": {
+  "act": 1,
+  "tips": [
+   "Бос Lachlann of Endless Lament",
+   "Далі — Mausoleum of the Praetor і Tomb of the Consort"
+  ],
+  "rewards": []
+ },
+ "Mausoleum of the Praetor": {
+  "act": 1,
+  "tips": [
+   "Бос Draven, the Eternal Praetor"
+  ],
+  "rewards": []
+ },
+ "Tomb of the Consort": {
+  "act": 1,
+  "tips": [
+   "Бос Asinia, the Praetor's Consort (квест Sorrow Among Stones)"
+  ],
+  "rewards": [
+   "Uncut Support Gem"
+  ]
+ },
+ "Hunting Grounds": {
+  "act": 1,
+  "tips": [
+   "Необов'язковий бос The Crowbell — варто вбити"
+  ],
+  "rewards": [
+   "2 очки набору зброї (?)"
+  ]
+ },
+ "Freythorn": {
+  "act": 1,
+  "tips": [
+   "Бос The King in the Mists — НЕ ПРОПУСКАЙ"
+  ],
+  "rewards": [
+   "+30 Spirit"
+  ]
+ },
+ "Ogham Farmlands": {
+  "act": 1,
+  "tips": [
+   "Квест The Lost Lute (для Una)"
+  ],
+  "rewards": [
+   "Book of Specialisation + 2 очки пасивок"
+  ]
+ },
+ "Ogham Village": {
+  "act": 1,
+  "tips": [
+   "Бос The Executioner",
+   "Квест The Trail of Corruption"
+  ],
+  "rewards": [
+   "Uncut Skill Gem"
+  ]
+ },
+ "The Manor Ramparts": {
+  "act": 1,
+  "tips": [
+   "Далі — Ogham Manor"
+  ],
+  "rewards": []
+ },
+ "Ogham Manor": {
+  "act": 1,
+  "tips": [
+   "Candlemass, the Living Rite (необов'язковий) — дає життя",
+   "Бос Count Geonor — кінець акту"
+  ],
+  "rewards": [
+   "+20 до макс. життя (Candlemass)",
+   "Uncut Support Gem"
+  ]
+ },
+ "Vastiri Outskirts": {
+  "act": 2,
+  "tips": [
+   "Бос Rathbreaker",
+   "Квест Earning Passage"
+  ],
+  "rewards": [
+   "Uncut Skill Gem"
+  ]
+ },
+ "The Ardura Caravan": {
+  "act": 2,
+  "tips": [
+   "Місто-караван: квести й торговці"
+  ],
+  "rewards": []
+ },
+ "Mawdun Mine": {
+  "act": 2,
+  "tips": [
+   "Бос Rudja, the Dread Engineer",
+   "Звільни Risu; бажаний опір вогню"
+  ],
+  "rewards": []
+ },
+ "Traitor's Passage": {
+  "act": 2,
+  "tips": [
+   "Бос Balbala, the Traitor — Djinn Barya відкриває Trial of the Sekhemas (асцендансі)"
+  ],
+  "rewards": [
+   "Доступ до першого Ascendancy Trial"
+  ]
+ },
+ "The Halani Gates": {
+  "act": 2,
+  "tips": [
+   "Бос Jamanra, the Risen King"
+  ],
+  "rewards": [
+   "Uncut Skill Gem"
+  ]
+ },
+ "Keth": {
+  "act": 2,
+  "tips": [
+   "Kabala, Constrictor Queen (необов'язкова) — варто вбити",
+   "Далі — The Lost City → Buried Shrines"
+  ],
+  "rewards": [
+   "2 очки пасивок для набору зброї"
+  ]
+ },
+ "Buried Shrines": {
+  "act": 2,
+  "tips": [
+   "Бос Azarian, the Forsaken Son",
+   "Elemental Shrine — кільце з опором"
+  ],
+  "rewards": []
+ },
+ "Mastodon Badlands": {
+  "act": 2,
+  "tips": [
+   "Квест A Theft of Ivory",
+   "Далі — The Bone Pits"
+  ],
+  "rewards": []
+ },
+ "The Bone Pits": {
+  "act": 2,
+  "tips": [
+   "Боси Iktab, the Deathlord і Ekbab, Ancient Steed"
+  ],
+  "rewards": [
+   "Uncut Support Gem (від Zarka)"
+  ]
+ },
+ "Valley of the Titans": {
+  "act": 2,
+  "tips": [
+   "Знайди 3 Ancient Seals",
+   "Relic Altar — вибір бонусу до чарм/фласок"
+  ],
+  "rewards": [
+   "Вибір: +30% зарядів чармів або +15% відновлення мани з фласок"
+  ]
+ },
+ "The Titan Grotto": {
+  "act": 2,
+  "tips": [
+   "Бос Zalmarath, the Colossus"
+  ],
+  "rewards": []
+ },
+ "Trial of the Sekhemas": {
+  "act": 2,
+  "tips": [
+   "Ascendancy Trial — перші очки асцендансі"
+  ],
+  "rewards": [
+   "Очки асцендансі"
+  ]
+ },
+ "Deshar": {
+  "act": 2,
+  "tips": [
+   "Квест Tradition's Toll — книга пасивок",
+   "Fallen Dekhara (необов'язковий)"
+  ],
+  "rewards": [
+   "Book of Specialisation + 2 очки пасивок (Tradition's Toll)",
+   "2 очки набору зброї (Fallen Dekhara)"
+  ]
+ },
+ "The Spires of Deshar": {
+  "act": 2,
+  "tips": [
+   "Бос Tor Gul, the Defiler",
+   "Sisters of Garukhan (необов'язкові)"
+  ],
+  "rewards": [
+   "+10% до опору блискавці (Sisters of Garukhan)"
+  ]
+ },
+ "Sandswept Marsh": {
+  "act": 3,
+  "tips": [
+   "Rootdredge (необов'язковий)",
+   "Далі — Ziggurat Encampment"
+  ],
+  "rewards": [
+   "Uncut Skill Gem (Rootdredge)"
+  ]
+ },
+ "Jungle Ruins": {
+  "act": 3,
+  "tips": [
+   "Mighty Silverfist (необов'язковий) — варто вбити"
+  ],
+  "rewards": [
+   "2 очки пасивок для набору зброї"
+  ]
+ },
+ "The Venom Crypts": {
+  "act": 3,
+  "tips": [
+   "Квест The Slithering Dead",
+   "Venom Draught — вибір бонусу"
+  ],
+  "rewards": [
+   "Вибір (Venom Draught): +25% поріг оглушення / +30% поріг ailments / +25% реген мани"
+  ]
+ },
+ "Chimeral Wetlands": {
+  "act": 3,
+  "tips": [
+   "Бос Xyclucian, the Chimera"
+  ],
+  "rewards": []
+ },
+ "Jiquani's Machinarium": {
+  "act": 3,
+  "tips": [
+   "Blackjaw, the Remnant (необов'язковий)",
+   "Flame Core"
+  ],
+  "rewards": [
+   "+10% до опору вогню"
+  ]
+ },
+ "Jiquani's Sanctum": {
+  "act": 3,
+  "tips": [
+   "Бос Zicoatl, Warden of the Core"
+  ],
+  "rewards": []
+ },
+ "The Azak Bog": {
+  "act": 3,
+  "tips": [
+   "Бос Ignagduk, the Bog Witch — НЕ ПРОПУСКАЙ, віддай Gembloom Skull"
+  ],
+  "rewards": [
+   "+30 Spirit",
+   "Uncut Spirit Gem"
+  ]
+ },
+ "The Molten Vault": {
+  "act": 3,
+  "tips": [
+   "Mektul, the Forgemaster (необов'язковий), квест Treasures of Utzaal"
+  ],
+  "rewards": [
+   "Uncut Skill Gem (Mektul)"
+  ]
+ },
+ "Apex of Filth": {
+  "act": 3,
+  "tips": [
+   "Бос The Queen of Filth"
+  ],
+  "rewards": []
+ },
+ "Temple of Kopec": {
+  "act": 3,
+  "tips": [
+   "Бос Ketzuli, High Priest of the Sun"
+  ],
+  "rewards": []
+ },
+ "Utzaal": {
+  "act": 3,
+  "tips": [
+   "Бос Viper Napuatzi (минуле)"
+  ],
+  "rewards": []
+ },
+ "Aggorat": {
+  "act": 3,
+  "tips": [
+   "Sacrificial Dais — очки пасивок"
+  ],
+  "rewards": [
+   "2 очки пасивок для набору зброї"
+  ]
+ },
+ "The Black Chambers": {
+  "act": 3,
+  "tips": [
+   "Бос Doryani, Royal Thaumaturge — кінець акту"
+  ],
+  "rewards": []
+ },
+ "Kingsmarch": {
+  "act": 4,
+  "tips": [
+   "Місто; острови можна проходити в будь-якому порядку"
+  ],
+  "rewards": []
+ },
+ "Volcanic Warrens": {
+  "act": 4,
+  "tips": [
+   "Бос Krutog, Lord of Kin; звільни Matiki"
+  ],
+  "rewards": []
+ },
+ "Journey's End": {
+  "act": 4,
+  "tips": [
+   "Captain Hartlin, далі Omniphobia → Tujen"
+  ],
+  "rewards": [
+   "2 очки набору зброї (?)",
+   "Uncut Skill Gem"
+  ]
+ },
+ "Solitary Confinement": {
+  "act": 4,
+  "tips": [
+   "Бос The Prisoner; у Chapel — вибір відновлення фласок"
+  ],
+  "rewards": [
+   "Вибір: відновлення життя або мани з фласок"
+  ]
+ },
+ "Halls of the Dead": {
+  "act": 4,
+  "tips": [
+   "Бос Yama The White",
+   "Три Tests of Mettle — вибір татуювання/опору (остаточний)",
+   "Секрет The Silent Hall"
+  ],
+  "rewards": [
+   "2 очки пасивок",
+   "3× (+5 атрибут або +5% опору)",
+   "+5% макс. мани (The Silent Hall, ?)"
+  ]
+ },
+ "Trial of the Ancestors": {
+  "act": 4,
+  "tips": [
+   "Бос Navali (?)"
+  ],
+  "rewards": [
+   "2 очки набору зброї (?)"
+  ]
+ },
+ "Singing Caverns": {
+  "act": 4,
+  "tips": [
+   "Бос Diamora, the Song of Death"
+  ],
+  "rewards": []
+ },
+ "Heart of the Tribe": {
+  "act": 4,
+  "tips": [
+   "Бос Tavakai, the Chieftain — кінець акту"
+  ],
+  "rewards": []
+ },
+ "Oriath Harbour": {
+  "act": 5,
+  "tips": [
+   "Бос Odyg, the Watch Sergeant (?)",
+   "Райони Оріату — у будь-якому порядку"
+  ],
+  "rewards": []
+ },
+ "The Cisterns": {
+  "act": 5,
+  "tips": [
+   "Бос The Vermin Lord (?), квест Restoring the Supply"
+  ],
+  "rewards": [
+   "+5% макс. життя (Mysterious Vial, ?)"
+  ]
+ },
+ "Den of Pleasure": {
+  "act": 5,
+  "tips": [
+   "Armando, the Showman (необов'язковий, ?), квест Pleasure and Pain"
+  ],
+  "rewards": [
+   "Book of Specialisation / 2 очки (?)"
+  ]
+ },
+ "Blighted Crypt": {
+  "act": 5,
+  "tips": [
+   "Квест The Blighted — НЕ ПРОПУСКАЙ"
+  ],
+  "rewards": [
+   "+40 Spirit (?)"
+  ]
+ },
+ "Square of the Saviour": {
+  "act": 5,
+  "tips": [
+   "Бос Lumerius, Bringer of Utopia — кінець акту"
+  ],
+  "rewards": []
+ },
+ "Oriana's Dream": {
+  "act": 6,
+  "tips": [
+   "Бос Oriana, the Fractured"
+  ],
+  "rewards": [
+   "Book of Specialisation / 2 очки (?)"
+  ]
+ },
+ "Nexus of Nightmare": {
+  "act": 6,
+  "tips": [
+   "Фінальний бос The Beast"
+  ],
+  "rewards": [
+   "Book of Specialisation / 2 очки (?)"
+  ]
+ },
+ "Dreadnought": {
+  "act": 2,
+  "tips": [
+   "Бос Jamanra, the Abomination — кінець акту"
+  ],
+  "rewards": []
+ },
+ "The Temple of Chaos": {
+  "act": 3,
+  "tips": [
+   "Trial of Chaos — другий Ascendancy Trial (Inscribed Ultimatum)"
+  ],
+  "rewards": [
+   "Очки асцендансі"
+  ]
+ },
+ "The Trial of Chaos": {
+  "act": 3,
+  "tips": [
+   "Trial of Chaos — другий Ascendancy Trial (Inscribed Ultimatum)"
+  ],
+  "rewards": [
+   "Очки асцендансі"
+  ]
+ },
+ "The Hideaway": {
+  "act": 5,
+  "tips": [
+   "Місто Акту 5: Varric і квести"
+  ],
+  "rewards": []
+ },
+ "All That Remains": {
+  "act": 6,
+  "tips": [
+   "Місто Акту 6"
+  ],
+  "rewards": []
+ }
+}

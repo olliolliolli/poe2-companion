@@ -576,6 +576,43 @@ class CoreTests(unittest.TestCase):
         self.assertEqual((s["base"], s["class"], s["link"]), ("Duelist", "Master at Arms", "https://mobalytics.gg/x"))
         self.assertEqual(b["file"], "x.build")
 
+    def test_build_now_tracker(self):
+        b = {"name": "Lvl 1-23 - T", "ascendancy": "Duelist1",
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemCyclone", "level_interval": [10, 100],
+                         "support_skills": ["Metadata/Items/Gems/SupportGemBrutality"]},
+                        {"id": "Metadata/Items/Gems/SkillGemShieldCharge", "level_interval": [14, 100]},
+                        {"id": "Metadata/Items/Gems/SkillGemTrinity", "level_interval": [58, 100]}],
+             "inventory_slots": [{"inventory_id": "Weapon1", "level_interval": [1, 100], "additional_text": "Keen Greatsword\n1. +# Life"},
+                                 {"inventory_id": "Helm1", "unique_name": "Blood Price", "level_interval": [30, 100]}],
+             "passives": [{"id": "x", "level_interval": [10, 20], "additional_text": "<red>{Take Strength}"}]}
+        P.save_build(json.dumps(b), "Lvl 1-23 - T", self.docs)
+        t = P.build_now(12, "Duelist", self.docs)
+        self.assertEqual([g["name"] for g in t["now"]], ["Cyclone"])
+        self.assertEqual(t["now"][0]["supports"], ["Brutality"])
+        self.assertEqual([g["name"] for g in t["soon"]], ["Shield Charge"])
+        self.assertEqual(t["gear"], [{"slot": "Зброя", "unique": "", "hint": "Keen Greatsword"}])
+        self.assertEqual(t["notes"], ["Take Strength"])
+        self.assertIsNone(P.build_now(12, "Witch", self.docs))
+
+    def test_map_runs_and_summary(self):
+        L = [
+            '2026/12/12 20:00:00 1 a [DEBUG Client 1] Generating level 70 area "HideoutFelled" with seed 1',
+            '2026/12/12 20:01:00 1 a [DEBUG Client 1] Generating level 70 area "MapBluff" with seed 2',
+            '2026/12/12 20:01:01 1 a [DEBUG Client 1] [SCENE] Set Source [Bluff]',
+            '2026/12/12 20:03:00 1 a [INFO Client 1] : Olli has been slain.',
+            '2026/12/12 20:06:00 1 a [DEBUG Client 1] Generating level 70 area "HideoutFelled" with seed 3',
+            '2026/12/12 20:06:01 1 a [DEBUG Client 1] [SCENE] Set Source [Felled Hideout]',
+            '2026/12/12 20:07:00 1 a [DEBUG Client 1] Generating level 71 area "MapWetlands" with seed 4',
+            '2026/12/12 20:07:01 1 a [DEBUG Client 1] [SCENE] Set Source [Wetlands]',
+        ]
+        runs = P.map_runs(L, "Olli")
+        self.assertEqual([r["name"] for r in runs], ["Bluff", "Wetlands"])
+        self.assertEqual((runs[0]["dur"], runs[0]["deaths"]), (301, 1))      # без часу в схованці
+        self.assertTrue(runs[1]["open"])
+        t0 = P._ts(L[2])
+        sm = P.map_summary(runs, [(t0 + 60, 5.0), (t0 - 3600, 99.0)])
+        self.assertEqual((sm["maps"], sm["avg_s"], sm["deaths"], sm["checked_n"], sm["checked_ex"]), (2, 301, 1, 1, 5.0))
+
 
 if __name__ == "__main__":
     unittest.main()

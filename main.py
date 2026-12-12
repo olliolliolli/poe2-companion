@@ -117,8 +117,13 @@ class Plugin:
             if not await _run(P.game_running):
                 return _ok(found=True, running=False)
             lines = await _run(P.tail_lines, P.client_source(loc["client"]))
-            st = await _run(P.parse_client, P.session_lines(lines))
+            st = await _run(P.with_last_char, await _run(P.parse_client, P.session_lines(lines)))
             st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"], st.get("cls"))
+            st["tracker"] = await _run(P.build_now, st.get("level"), st.get("cls"), loc["docs"])
+            st["guide"] = P.zone_guide(st.get("zone"))
+            sess = P.session_lines(lines)
+            runs = await _run(P.map_runs, sess, st.get("char"))
+            st["maps"] = P.map_summary(runs, getattr(self, "price_log", [])) if runs else None
             st.pop("whispers", None)
             return _ok(found=True, running=True, **st)
         except Exception as e:  # noqa: BLE001
@@ -232,6 +237,8 @@ class Plugin:
         self.last_price = res
         if res.get("ok"):
             self.price_c = (key, res)
+            if res.get("ex"):
+                self.price_log = (getattr(self, "price_log", []) + [(time.time(), float(res["ex"]))])[-300:]
         return res
 
     def _on_item(self, text):

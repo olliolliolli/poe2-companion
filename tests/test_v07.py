@@ -1,0 +1,112 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "py_modules"))
+import items as IT  # noqa: E402
+import poe2c as P  # noqa: E402
+import waystones as WS  # noqa: E402
+
+WAY = """Item Class: Waystones
+Rarity: Rare
+Desolate Route
+Waystone (Tier 14)
+--------
+Revives Available: 2 (augmented)
+Pack Size: +34% (augmented)
+Waystone Drop Chance: +75% (augmented)
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "Shocking" (Tier: 1) }
+Area has patches of Shocked Ground — Unscalable Value
+{ Prefix Modifier "Painful" (Tier: 1) }
+28(26-30)% increased Monster Damage
+{ Suffix Modifier "of Splitting" (Tier: 2) }
+Monsters fire 2 additional Projectiles
+{ Suffix Modifier "of Destruction" (Tier: 1) }
+Monsters have 293(260-300)% increased Critical Hit Chance
++26(26-30)% to Monster Critical Damage Bonus
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.
+"""
+
+MELEE = {"skills": [{"id": "Metadata/Items/Gems/SkillGemCyclone"}]}
+CASTER = {"skills": [{"id": "Metadata/Items/Gems/SkillGemSpark"}]}
+
+
+class Waystones(unittest.TestCase):
+    def test_parse_props_and_mods(self):
+        it = IT.parse_item(WAY)
+        self.assertEqual(it["props"]["Revives Available"], "2")
+        self.assertEqual(it["props"]["Pack Size"], "+34%")
+        self.assertIn("28% increased Monster Damage", it["mods"])
+
+    def test_deadly_and_build_specific(self):
+        r = IT.evaluate(IT.parse_item(WAY), MELEE)
+        self.assertEqual(r["kind"], "waystone")
+        self.assertEqual(r["verdict"], "no")
+        self.assertTrue(any("додаткові снаряди" in x for x in r["lines"]))
+        self.assertTrue(any("шокова земля" in x and "Для твого білда" in x for x in r["lines"]))
+        r2 = WS.evaluate(IT.parse_item(WAY), CASTER)
+        self.assertTrue(any("Не страшно для білда: шокова земля" in x for x in r2["lines"]))
+
+    def test_clean_waystone(self):
+        it = IT.parse_item("Item Class: Waystones\nRarity: Normal\nWaystone (Tier 5)\n--------\nItem Level: 60\n")
+        self.assertEqual(WS.evaluate(it, MELEE)["verdict"], "good")
+
+
+class Campaign(unittest.TestCase):
+    def test_zone_guide(self):
+        g = P.zone_guide("Freythorn")
+        self.assertEqual(g["act"], 1)
+        self.assertIn("+30 Spirit", g["rewards"])
+        self.assertIsNone(P.zone_guide("Unknown Zone"))
+        self.assertIsNotNone(P.zone_guide("Utzaal (Past)"))
+
+
+class ReviewFixes(unittest.TestCase):
+    def setUp(self):
+        import json
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        P.set_home(self.tmp)
+        self.docs = os.path.join(self.tmp, "docs")
+        os.makedirs(os.path.join(self.docs, "BuildPlanner"))
+        link = "https://mobalytics.gg/poe-2/builds/t"
+        a = {"name": "Lvl 1-23 - T", "ascendancy": "Duelist1", "link": link,
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemIntimidate", "level_interval": [6, 100]},
+                        {"id": "Metadata/Items/Gems/SkillGemPlayerDefault1HSword"},
+                        {"id": "Metadata/Items/Gems/SkillGemHeraldOfAsh", "level_interval": [10, 100]}]}
+        b = {"name": "Lvl 23-46 - T", "ascendancy": "Duelist1", "link": link,
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemCyclone", "level_interval": [22, 100]}]}
+        P.save_build(json.dumps(a), "Lvl 1-23 - T", self.docs)
+        P.save_build(json.dumps(b), "Lvl 23-46 - T", self.docs)
+
+    def test_next_stage_gems_in_soon(self):
+        t = P.build_now(18, "Duelist", self.docs)
+        self.assertIn("Cyclone", [g["name"] for g in t["soon"]])
+        self.assertNotIn("Player Default1 HSword", [g["name"] for g in t["now"]])
+        t22 = P.build_now(22, "Duelist", self.docs)
+        self.assertIn("Cyclone", [g["name"] for g in t22["now"]])
+        t30 = P.build_now(30, "Duelist", self.docs)          # етап 23-46: геми 1-го етапу не повертаються
+        self.assertNotIn("Herald of Ash", [g["name"] for g in t30["now"]])
+
+    def test_ascendancy_name_as_class(self):
+        self.assertIsNotNone(P.build_now(18, "Master at Arms", self.docs))
+
+    def test_last_char_memory(self):
+        P.with_last_char({"char": "Olli", "cls": "Duelist", "level": 30})
+        st = P.with_last_char({"char": None, "cls": None, "level": None})
+        self.assertEqual((st["char"], st["level"], st.get("level_guess")), ("Olli", 30, True))
+
+    def test_unidentified_and_poison(self):
+        it = IT.parse_item("Item Class: Waystones\nRarity: Rare\nX\nWaystone (Tier 15)\n--------\nItem Level: 80\n--------\nUnidentified\n")
+        self.assertEqual(WS.evaluate(it, MELEE)["verdict"], "ok")
+        p = IT.parse_item("Item Class: Waystones\nRarity: Magic\nWaystone (Tier 5)\n--------\nItem Level: 60\n--------\n"
+                          "Monsters have 30% chance to Poison on Hit\n")
+        self.assertTrue(any("отрута" in x and "Для твого білда" in x for x in WS.evaluate(p, CASTER)["lines"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
