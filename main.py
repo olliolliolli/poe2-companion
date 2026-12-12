@@ -20,6 +20,8 @@ if os.path.isdir(_PM) and _PM not in sys.path:
 import poe2c as P  # noqa: E402
 import items as IT  # noqa: E402
 import pricing as PR  # noqa: E402
+import i18n as I18N  # noqa: E402
+from i18n import t as _t  # noqa: E402,F401
 
 P.set_home(decky.DECKY_USER_HOME)
 
@@ -165,7 +167,7 @@ class Plugin:
         elif key == "scale" and isinstance(value, (int, float)) and 0.5 <= value <= 2:
             st[key] = float(value)
         else:
-            return _err("невідоме налаштування")
+            return _err(_t("невідоме налаштування"))
         P.save_json(os.path.join(P.DATA, "overlay.json"), st)
         self.ovl_last = None
         ev = getattr(self, "ovl_wake", None)
@@ -377,7 +379,7 @@ class Plugin:
             return c[1]                                     # той самий предмет ще раз — без нових запитів
         item = IT.parse_item(text)
         res = PR.price_item(item, self._league())
-        res["title"] = item.get("name") or item.get("base") or "Предмет"
+        res["title"] = item.get("name") or item.get("base") or _t("Предмет")
         res["t"] = int(time.time())
         self.last_price = res
         if res.get("ok"):
@@ -462,6 +464,7 @@ class Plugin:
 
     async def _main(self):
         decky.logger.info("PoE2 Companion запущено")
+        I18N.set_lang((P.load_json(os.path.join(P.DATA, "lang.json"), {}) or {}).get("lang", "uk"))
         self.clip = None
         self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
         self.ovl = None
@@ -472,6 +475,17 @@ class Plugin:
                 decky.logger.info(f"фільтр Decky перейменовано на «{r}»")
         except Exception as e:  # noqa: BLE001
             decky.logger.warning(f"міграція назви фільтра: {e!r}")
+
+    async def set_lang(self, lang):
+        """Мова інтерфейсу Steam із фронтенду: uk — українська, решта — англійська. Зберігаємо для фонових тостів."""
+        code = I18N.set_lang(lang)
+        try:
+            P.save_json(os.path.join(P.DATA, "lang.json"), {"lang": code})
+        except Exception:  # noqa: BLE001
+            pass
+        self.now_c = None
+        self.ovl_last = None
+        return _ok(lang=code)
 
     async def _unload(self):
         for name in ("clip_task", "ovl_task"):

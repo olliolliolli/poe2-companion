@@ -97,7 +97,7 @@ def draw(w, cr):
     cr.set_font_size(fs)
     rows = []
     for ln in state["lines"][:8]:
-        warn = str(ln).startswith(("Нагорода", "Скоро"))       # золотим — і перенесені частини теж
+        warn = str(ln).startswith(("Нагорода", "Скоро", "Reward", "Soon"))   # золотим (uk/en) — і перенесені частини теж
         for i, part in enumerate(_wrap(cr, str(ln), box_w - 3 * pad)):
             rows.append((("  " + part) if i else part, warn))
     rows = rows[:10]

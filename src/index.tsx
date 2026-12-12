@@ -1,6 +1,4 @@
 import {
-  Dropdown,
-  Field,
   Focusable,
   ModalRoot,
   Navigation,
@@ -14,6 +12,7 @@ import {
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FButton } from "./fbutton";
+import { LANG, t } from "./i18n";
 import bannerUrl from "../assets/banner.jpg";
 import iconUrl from "../assets/icon.jpg";
 import titleUrl from "../assets/title.png";
@@ -74,31 +73,32 @@ const bundleListeners = new Set<(b: Bundle) => void>();
 
 function plural(n: number, one: string, few: string, many: string) {
   const m10 = n % 10, m100 = n % 100;
+  if (LANG !== "uk") return `${n} ${n === 1 ? one : many}`;
   const w = m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
   return `${n} ${w}`;
 }
 
 function stages(n: number) {
-  return plural(n, "етап", "етапи", "етапів");
+  return plural(n, t("етап"), t("етапи"), t("етапів"));
 }
 
 function updText(u: Upd[] | undefined) {
   return (u ?? [])
     .map((x) =>
-      (x.new ? "" : x.changed || x.added ? `«${x.name}» оновлено (${stages(x.changed + x.added)} змінено). ` : `«${x.name}» — без змін, у тебе найновіша версія. `) +
-      (x.stale?.length ? `Старі етапи лишились у грі: ${x.stale.length} — видали їх у «Білди в грі». ` : ""))
+      (x.new ? "" : x.changed || x.added ? t("«{name}» оновлено ({n} змінено). ", { name: x.name, n: stages(x.changed + x.added) }) : t("«{name}» — без змін, у тебе найновіша версія. ", { name: x.name })) +
+      (x.stale?.length ? t("Старі етапи лишились у грі: {n} — видали їх у «Білди в грі». ", { n: x.stale.length }) : ""))
     .join("");
 }
 
 function bundleText(b: Bundle) {
   const n = b.builds.length;
   const u = updText(b.update);
-  const filt = b.filter ? `фільтр ${b.filter} — у грі: ${b.command}` : "";
+  const filt = b.filter ? t("фільтр {f} — у грі: {cmd}", { f: b.filter, cmd: b.command }) : "";
   if (u) {
     const fresh = (b.update ?? []).some((x) => x.new) || b.builds.some((x) => !x.link);
-    return u + (fresh ? `${stages(n)} у Build Planner. ` : "") + filt;
+    return u + (fresh ? t("{n} у Build Planner. ", { n: stages(n) }) : "") + filt;
   }
-  return (n ? `${stages(n)} білда → Build Planner` : "") + (b.filter ? `${n ? "; " : ""}фільтр ${b.filter} — у грі: ${b.command}` : "");
+  return (n ? t("{n} білда → Build Planner", { n: stages(n) }) : "") + (b.filter ? (n ? "; " : "") + filt : "");
 }
 
 async function watchTick() {
@@ -124,11 +124,11 @@ async function watchTick() {
       const b = await importBundle(paths).catch((e) => ({ ok: false as const, error: String(e) }));
       if (!b.ok) {
         paths.forEach((x) => failed.add(x));
-        if (/запусти PoE2/.test(b.error)) watchUntil = 0;     // далі чекати марно
-        toast("PoE2 Companion: не вдалося встановити", b.error);
+        if (/запусти PoE2|run PoE2 once/.test(b.error)) watchUntil = 0;     // далі чекати марно
+        toast(t("PoE2 Companion: не вдалося встановити"), b.error);
         return;
       }
-      toast("Встановлено з Downloads", bundleText(b) + (b.errors?.length ? ` (пропущено: ${b.errors.length})` : ""));
+      toast(t("Встановлено з Downloads"), bundleText(b) + (b.errors?.length ? t(" (пропущено: {n})", { n: b.errors.length }) : ""));
       bundleListeners.forEach((f) => f(b));
     }
   } finally {
@@ -224,7 +224,58 @@ const primary: React.CSSProperties = {
   letterSpacing: "0.3px",
 };
 const btn: React.CSSProperties = { ...dark, width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
-const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? "весь час" : x[1] >= 100 ? `з ${x[0]} рівня` : `рівні ${x[0]}–${x[1]}`);
+const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? t("весь час") : x[1] >= 100 ? t("з {a} рівня", { a: x[0] }) : t("рівні {a}–{b}", { a: x[0], b: x[1] }));
+
+type Opt = { data: string; label: string };
+
+/** Вікно вибору у стилі плагіна (стандартний Dropdown Steam не перефарбовується — меню відкривається в іншому вікні). */
+function PickModal({ title, options, value, onPick, closeModal }: { title: string; options: Opt[]; value: string; onPick: (v: string) => void; closeModal?: () => void }) {
+  return (
+    <ModalRoot closeModal={closeModal}>
+      <Focusable
+        style={{
+          ...card,
+          margin: 0,
+          maxHeight: "70vh",
+          overflowY: "auto",
+          background: "linear-gradient(180deg, rgba(46,14,12,0.96), rgba(15,10,9,0.96))",
+        }}
+      >
+        <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, fontSize: 16, marginBottom: 6 }}>{title}</div>
+        {options.map((o) => (
+          <FButton
+            key={o.data}
+            style={{ ...btn, ...(o.data === value ? primary : {}), textAlign: "left", display: "flex", justifyContent: "space-between" }}
+            onClick={() => {
+              onPick(o.data);
+              closeModal?.();
+            }}
+          >
+            <span>{o.label}</span>
+            {o.data === value && <span style={{ color: GOLD }}>✓</span>}
+          </FButton>
+        ))}
+      </Focusable>
+    </ModalRoot>
+  );
+}
+
+/** Випадаючий список у кольорах плагіна: назва ліворуч, значення праворуч, ▾. */
+function PSelect({ label, value, options, onChange }: { label: string; value: string; options: Opt[]; onChange: (v: string) => void }) {
+  const cur = options.find((o) => o.data === value)?.label ?? value;
+  return (
+    <FButton
+      style={{ ...btn, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, textAlign: "left" }}
+      onClick={() => showModal(<PickModal title={label} options={options} value={value} onPick={onChange} />)}
+    >
+      <span style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, flex: "0 0 auto" }}>{label}</span>
+      <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur}</span>
+        <span style={{ color: RED_HI, fontSize: 11 }}>▼</span>
+      </span>
+    </FButton>
+  );
+}
 
 /** Перемикач у кольорах PoE2: багряна доріжка й золотий бігунок, коли увімкнено; фокус — як у наших кнопок. */
 function PToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -348,11 +399,11 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
     filterOptions().then((r) => r.ok && setOpts(r));
   }, []);
   const strictOpts = useMemo(
-    () => (opts?.strictness || Object.keys(STRICT_UA)).map((x) => ({ data: x, label: STRICT_UA[x] || x })),
+    () => (opts?.strictness || Object.keys(STRICT_UA)).map((x) => ({ data: x, label: STRICT_UA[x] ? t(STRICT_UA[x]) : x })),
     [opts],
   );
   const styleOpts = useMemo(
-    () => (opts?.styles || ["DEFAULT"]).map((x) => ({ data: x, label: x === "DEFAULT" ? "Стандартний" : x[0] + x.slice(1).toLowerCase() })),
+    () => (opts?.styles || ["DEFAULT"]).map((x) => ({ data: x, label: x === "DEFAULT" ? t("Стандартний") : x[0] + x.slice(1).toLowerCase() })),
     [opts],
   );
   const chosen = nsName(strict, style);
@@ -371,27 +422,27 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
   const install = () =>
     run(async () => {
       if (!st.docs) {
-        toast("PoE2 Companion", "Спершу один раз запусти PoE2 — гра створить свої теки");
+        toast("PoE2 Companion", t("Спершу один раз запусти PoE2 — гра створить свої теки"));
         return;
       }
       const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
       if (!r.ok) { err(r); return; }
       const nm = r.name || chosen;
       const body = r.switch === "switched"
-        ? `У грі тепер «${nm}» — діятиме з наступного запуску`
+        ? t("У грі тепер «{nm}» — діятиме з наступного запуску", { nm })
         : r.switch === "pending"
-          ? `Гра зараз використовує попередній фільтр — вибери «${nm}» в Options → Game → Item Filter (або плагін перемкне сам, коли закриєш гру)`
+          ? t("Гра зараз використовує попередній фільтр — вибери «{nm}» в Options → Game → Item Filter (або плагін перемкне сам, коли закриєш гру)", { nm })
           : f.active || !f.installed && !f.game?.selected
-            ? f.running ? "Гра візьме оновлення після перезапуску або повторного вибору фільтра в Options → Game → Item Filter" : "Гра візьме його при наступному запуску"
-            : f.running ? `У грі: Options → Game → Item Filter → ${nm}` : `Натисни «Зробити активним у грі» — або вибери «${nm}» в Options → Game → Item Filter`;
-      toast(`«${nm}» встановлено`, body);
+            ? f.running ? t("Гра візьме оновлення після перезапуску або повторного вибору фільтра в Options → Game → Item Filter") : t("Гра візьме його при наступному запуску")
+            : f.running ? t("У грі: Options → Game → Item Filter → {nm}", { nm }) : t("Натисни «Зробити активним у грі» — або вибери «{nm}» в Options → Game → Item Filter", { nm });
+      toast(t("«{nm}» встановлено", { nm }), body);
       reload();
     });
   const activate = (which: string) =>
     run(async () => {
       const r = await activateFilter(which).catch((e) => ({ ok: false as const, error: String(e) }));
       if (!r.ok) { err(r); return; }
-      toast("Фільтр вибрано в грі", `«${which}» — діятиме з наступного запуску PoE2`);
+      toast(t("Фільтр вибрано в грі"), t("«{which}» — діятиме з наступного запуску PoE2", { which }));
       reload();
     });
   const name = f.name || chosen;
@@ -399,66 +450,62 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, letterSpacing: "0.8px" }}>Лут-фільтр NeverSink</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, letterSpacing: "0.8px" }}>{t("Лут-фільтр NeverSink")}</div>
           {f.installed ? (
             <div>
-              Встановлено «{f.name}» · {f.tag}
-              {f.update && <div style={{ color: WARN, marginTop: 4 }}>Є новіша версія {f.latest} — натисни «Оновити»</div>}
+              {t("Встановлено «{name}» · {tag}", { name: f.name, tag: f.tag })}
+              {f.update && <div style={{ color: WARN, marginTop: 4 }}>{t("Є новіша версія {v} — натисни «Оновити»", { v: f.latest })}</div>}
             </div>
           ) : (
-            <div style={muted}>Ще не встановлено{f.latest ? `. Найновіша версія: ${f.latest}` : ""}</div>
+            <div style={muted}>{t("Ще не встановлено")}{f.latest ? t(". Найновіша версія: {v}", { v: f.latest }) : ""}</div>
           )}
           {f.reload_needed && (
-            <div style={{ color: WARN, marginTop: 6 }}>Оновлено під час гри — перезапусти гру</div>
+            <div style={{ color: WARN, marginTop: 6 }}>{t("Оновлено під час гри — перезапусти гру")}</div>
           )}
           {f.game?.selected ? (
             <div style={{ marginTop: 6, color: f.game.loaded === f.game.selected ? GOOD : WARN }}>
-              У грі зараз: {noExt(f.game.selected)}
-              {f.game.loaded === f.game.selected ? " ✓" : " — перезапусти гру"}
+              {t("У грі зараз: {f}", { f: noExt(f.game.selected) })}
+              {f.game.loaded === f.game.selected ? " ✓" : t(" — перезапусти гру")}
             </div>
           ) : (
-            <div style={{ ...muted, marginTop: 6 }}>У грі фільтр ще не вибрано: Options → Game → Item Filter</div>
+            <div style={{ ...muted, marginTop: 6 }}>{t("У грі фільтр ще не вибрано: Options → Game → Item Filter")}</div>
           )}
-          {f.custom?.name && <div style={{ ...muted, marginTop: 2 }}>Фільтр під білд: {f.custom.name}</div>}
+          {f.custom?.name && <div style={{ ...muted, marginTop: 2 }}>{t("Фільтр під білд: {name}", { name: f.custom.name })}</div>}
         </Card>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field label="Строгість" childrenLayout="below" childrenContainerWidth="max" bottomSeparator="none">
-          <Dropdown selectedOption={strict} rgOptions={strictOpts} onChange={(o) => setChoice({ strict: o.data })} />
-        </Field>
+        <PSelect label={t("Строгість")} value={strict} options={strictOpts} onChange={(v) => setChoice({ strict: v })} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field label="Стиль" childrenLayout="below" childrenContainerWidth="max" bottomSeparator="none">
-          <Dropdown selectedOption={style} rgOptions={styleOpts} onChange={(o) => setChoice({ style: o.data })} />
-        </Field>
+        <PSelect label={t("Стиль")} value={style} options={styleOpts} onChange={(v) => setChoice({ style: v })} />
       </PanelSectionRow>
       <PanelSectionRow>
         <FButton style={{ ...btn, ...primary }} onClick={install}>
-          {busy ? "Завантажую…" : !f.installed ? "Встановити фільтр" : differs ? "Встановити вибраний" : f.update ? "Оновити фільтр" : "Перевстановити"}
+          {busy ? t("Завантажую…") : !f.installed ? t("Встановити фільтр") : differs ? t("Встановити вибраний") : f.update ? t("Оновити фільтр") : t("Перевстановити")}
         </FButton>
       </PanelSectionRow>
       {f.installed && !f.active && !f.running && (
         <PanelSectionRow>
           <FButton style={{ ...btn, ...(f.custom_active ? {} : primary) }} onClick={() => activate(name)}>
-            Зробити «{name}» активним
+            {t("Зробити «{name}» активним", { name })}
           </FButton>
         </PanelSectionRow>
       )}
       {f.custom?.name && !f.custom_active && !f.running && (
         <PanelSectionRow>
           <FButton style={{ ...btn, ...primary }} onClick={() => activate(f.custom!.name)}>
-            Активувати фільтр під білд
+            {t("Активувати фільтр під білд")}
           </FButton>
         </PanelSectionRow>
       )}
       {f.running && !f.active && f.installed && (
         <PanelSectionRow>
-          <div style={{ ...muted, marginTop: 4 }}>У грі: Options → Game → Item Filter</div>
+          <div style={{ ...muted, marginTop: 4 }}>{t("У грі: Options → Game → Item Filter")}</div>
         </PanelSectionRow>
       )}
       <PanelSectionRow>
         <div style={{ ...muted, marginTop: 6 }}>
-          Строгість: старт ліги 0–1, мапи 2–3, далі 4+.{!st.docs && " Спершу запусти PoE2."}
+          {t("Строгість: старт ліги 0–1, мапи 2–3, далі 4+.")}{!st.docs && t(" Спершу запусти PoE2.")}
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
@@ -478,7 +525,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
         >
           <span style={{ fontSize: 16 }}>☕</span>
           <span style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Buy Me a Coffee</span>
-          <span style={muted}>· підтримати автора</span>
+          <span style={muted}>{t("· підтримати автора")}</span>
         </FButton>
       </PanelSectionRow>
     </>
@@ -495,7 +542,7 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
   const del = async () => {
     const r = await deleteBuild(file);
     if (!r.ok) { err(r); return; }
-    toast("Білд видалено", file);
+    toast(t("Білд видалено"), file);
     onDeleted();
     closeModal?.();
   };
@@ -503,16 +550,16 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
     <ModalRoot closeModal={closeModal}>
       <Focusable style={{ maxHeight: "70vh", overflowY: "auto", paddingRight: 6, color: BONE, background: "radial-gradient(ellipse at top, rgba(150,22,18,0.18), transparent 60%)" }}>
         {!plan ? (
-          <div>Читаю…</div>
+          <div>{t("Читаю…")}</div>
         ) : (
           <>
             <div style={{ fontFamily: SERIF, fontSize: 22, fontWeight: 700, color: GOLD, textShadow: "0 0 8px rgba(224,54,44,0.45)" }}>{plan.name || file}</div>
             <div style={{ height: 1, margin: "4px 0 6px", background: `linear-gradient(90deg, ${RED_HI}, transparent)` }} />
             <div style={muted}>
-              {[plan.class, plan.author && `автор ${plan.author}`, `${plan.passives_total} пасивок`].filter(Boolean).join(" · ")}
+              {[plan.class, plan.author && t("автор {a}", { a: plan.author }), t("{n} пасивок", { n: plan.passives_total })].filter(Boolean).join(" · ")}
             </div>
             {plan.description && <Card style={{ whiteSpace: "pre-wrap" }}>{plan.description}</Card>}
-            {plan.skills.length > 0 && <H top={10}>Геми</H>}
+            {plan.skills.length > 0 && <H top={10}>{t("Геми")}</H>}
             {plan.skills.map((s, i) => (
               <InfoRow key={i} style={card}>
                 <div>
@@ -522,7 +569,7 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
                 {s.note && <div style={{ marginTop: 3 }}>{s.note}</div>}
               </InfoRow>
             ))}
-            {plan.passive_stages.length > 0 && <H top={10}>Пасивки за етапами</H>}
+            {plan.passive_stages.length > 0 && <H top={10}>{t("Пасивки за етапами")}</H>}
             {plan.passive_stages.map((p, i) => (
               <div key={i} style={{ ...muted, fontSize: 13 }}>
                 {lv(p.lv)}: {p.count}
@@ -534,7 +581,7 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
                 {n.note}
               </InfoRow>
             ))}
-            {plan.gear.length > 0 && <H top={10}>Спорядження</H>}
+            {plan.gear.length > 0 && <H top={10}>{t("Спорядження")}</H>}
             {plan.gear.map((g, i) => (
               <InfoRow key={i} style={card}>
                 <b>{g.slot}</b> {g.unique && <span style={{ color: "#d9853b" }}>{g.unique}</span>} <span style={muted}>· {lv(g.lv)}</span>
@@ -542,19 +589,19 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
               </InfoRow>
             ))}
             <div style={{ ...muted, marginTop: 10 }}>
-              У грі: дерево пасивок → Build Planner (зверху ліворуч) → вибери «{plan.name || file}». Гра підсвічує, що брати далі.
+              {t("У грі: дерево пасивок → Build Planner (зверху ліворуч) → вибери «{name}». Гра підсвічує, що брати далі.", { name: plan.name || file })}
             </div>
             <Focusable style={{ display: "flex", gap: 8, marginTop: 10 }}>
               {plan.link && (
                 <FButton style={{ ...dark, flex: 1 }} onClick={() => { closeModal?.(); openWeb(plan.link); }}>
-                  Гайд автора
+                  {t("Гайд автора")}
                 </FButton>
               )}
               <FButton style={{ ...dark, flex: 1, borderColor: RED_HI }} onClick={del}>
-                Видалити
+                {t("Видалити")}
               </FButton>
               <FButton style={{ ...primary, flex: 1 }} onClick={() => closeModal?.()}>
-                Закрити
+                {t("Закрити")}
               </FButton>
             </Focusable>
           </>
@@ -621,7 +668,7 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
                 }}
               >
                 <div style={{ fontWeight: 700 }}>
-                  {on ? "▾" : "▸"} {cls} · {plural(groups.length, "білд", "білди", "білдів")}
+                  {on ? "▾" : "▸"} {cls === "Без класу" ? t("Без класу") : cls} · {plural(groups.length, t("білд"), t("білди"), t("білдів"))}
                 </div>
                 {ascs && <div style={{ ...muted, color: on ? "#f0dcc0" : muted.color }}>{ascs}</div>}
               </FButton>
@@ -701,7 +748,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
     setBusy(false);
     if (!r.ok) { err(r); return; }
     setLast(r);
-    toast("Встановлено", bundleText(r));
+    toast(t("Встановлено"), bundleText(r));
     reload();
     refreshDl();
   };
@@ -709,13 +756,13 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
   return (
     <>
       <PanelSectionRow>
-        <H top={4}>Знайти білд</H>
+        <H top={4}>{t("Знайти білд")}</H>
       </PanelSectionRow>
       {SITES.map((s, i) => (
         <PanelSectionRow key={s.name}>
           <FButton style={{ ...btn, ...(i === 0 ? primary : {}), textAlign: "left" }} onClick={() => openBuildSite(s.url)}>
-            <div style={{ fontWeight: 700 }}>{s.name}</div>
-            <div style={{ ...muted, color: i === 0 ? "#f0dcc0" : muted.color, whiteSpace: "normal" }}>{s.hint}</div>
+            <div style={{ fontWeight: 700 }}>{t(s.name)}</div>
+            <div style={{ ...muted, color: i === 0 ? "#f0dcc0" : muted.color, whiteSpace: "normal" }}>{t(s.hint)}</div>
           </FButton>
         </PanelSectionRow>
       ))}
@@ -728,18 +775,18 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
             onClick={async () => {
               const r = await activateFilter(last.filter!).catch((e) => ({ ok: false as const, error: String(e) }));
               if (!r.ok) { err(r); return; }
-              toast("Фільтр під білд вибрано в грі", `«${last.filter}» — діятиме з наступного запуску PoE2`);
+              toast(t("Фільтр під білд вибрано в грі"), t("«{f}» — діятиме з наступного запуску PoE2", { f: last.filter }));
               reload();
             }}
           >
-            Увімкнути фільтр під білд у грі: «{last.filter}»
+            {t("Увімкнути фільтр під білд у грі: «{f}»", { f: last.filter })}
           </FButton>
         </PanelSectionRow>
       )}
       {dl.length > 0 && (
         <>
           <PanelSectionRow>
-            <H top={10}>Нове в Downloads</H>
+            <H top={10}>{t("Нове в Downloads")}</H>
           </PanelSectionRow>
           <PanelSectionRow>
             <Card>
@@ -747,7 +794,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
                 <div key={d.path} style={{ margin: "2px 0" }}>
                   {d.kind === "zip" ? "📦" : d.kind === "filter" ? "🔎" : "📜"} {d.name}
                   <span style={muted}>
-                    {d.kind === "zip" ? ` · ${stages(d.builds?.length ?? 0)}` : d.kind === "filter" ? " · лут-фільтр" : d.class ? ` · ${d.class}` : ""}
+                    {d.kind === "zip" ? ` · ${stages(d.builds?.length ?? 0)}` : d.kind === "filter" ? t(" · лут-фільтр") : d.class ? ` · ${d.class}` : ""}
                   </span>
                 </div>
               ))}
@@ -755,7 +802,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           </PanelSectionRow>
           <PanelSectionRow>
             <FButton style={{ ...btn, ...primary }} onClick={installAll}>
-              {busy ? "Встановлюю…" : `Встановити все в гру (${dl.length})`}
+              {busy ? t("Встановлюю…") : t("Встановити все в гру ({n})", { n: dl.length })}
             </FButton>
           </PanelSectionRow>
         </>
@@ -763,26 +810,26 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
       {(st.tracked?.length ?? 0) > 0 && (
         <>
           <PanelSectionRow>
-            <H top={10}>Оновлення білдів</H>
+            <H top={10}>{t("Оновлення білдів")}</H>
           </PanelSectionRow>
-          {st.tracked!.map((t) => (
-            <PanelSectionRow key={t.link}>
+          {st.tracked!.map((tr) => (
+            <PanelSectionRow key={tr.link}>
               <FButton
-                style={{ ...btn, ...(t.due ? primary : {}), textAlign: "left" }}
+                style={{ ...btn, ...(tr.due ? primary : {}), textAlign: "left" }}
                 onClick={() => {
-                  markChecked(t.link).then(reload).catch(() => undefined);
-                  openBuildSite(t.link);
+                  markChecked(tr.link).then(reload).catch(() => undefined);
+                  openBuildSite(tr.link);
                 }}
               >
                 <div style={{ fontWeight: 700 }}>
-                  {t.due ? "↻ Перевір оновлення: " : "↻ "}
-                  {t.name}
+                  {tr.due ? t("↻ Перевір оновлення: ") : "↻ "}
+                  {tr.name}
                 </div>
-                <div style={{ ...muted, color: t.due ? "#f0dcc0" : muted.color, whiteSpace: "normal" }}>
-                  {t.author && `${t.author} · `}
-                  {t.host && `${t.host} · `}
-                  {t.days === 0 ? "перевірено сьогодні" : `перевірено ${t.days} дн. тому`}
-                  {" — відкриє сторінку білда; якщо там новіша версія, натисни Download, і плагін оновить білд у грі"}
+                <div style={{ ...muted, color: tr.due ? "#f0dcc0" : muted.color, whiteSpace: "normal" }}>
+                  {tr.author && `${tr.author} · `}
+                  {tr.host && `${tr.host} · `}
+                  {tr.days === 0 ? t("перевірено сьогодні") : t("перевірено {n} дн. тому", { n: tr.days })}
+                  {t(" — відкриє сторінку білда; якщо там новіша версія, натисни Download, і плагін оновить білд у грі")}
                 </div>
               </FButton>
             </PanelSectionRow>
@@ -790,19 +837,19 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
         </>
       )}
       <PanelSectionRow>
-        <H top={10}>Білди в грі ({st.builds.length})</H>
+        <H top={10}>{t("Білди в грі ({n})", { n: st.builds.length })}</H>
       </PanelSectionRow>
       {st.builds.length === 0 && (
         <PanelSectionRow>
-          <div style={muted}>Ще немає. Відкрий Mobalytics вище й натисни там «Download» — плагін сам перенесе білд у гру.</div>
+          <div style={muted}>{t("Ще немає. Відкрий Mobalytics вище й натисни там «Download» — плагін сам перенесе білд у гру.")}</div>
         </PanelSectionRow>
       )}
       <BuildsByClass builds={st.builds} open={open} />
       <PanelSectionRow>
-        <H top={10}>Інше</H>
+        <H top={10}>{t("Інше")}</H>
       </PanelSectionRow>
       <PanelSectionRow>
-        <TextField label="Пряме посилання на .build (https://…)" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <TextField label={t("Пряме посилання на .build (https://…)")} value={url} onChange={(e) => setUrl(e.target.value)} />
       </PanelSectionRow>
       <PanelSectionRow>
         <FButton
@@ -816,16 +863,16 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
             setBusy(false);
             if (!r.ok) { err(r); return; }
             setUrl("");
-            toast("Білд додано в гру", `${r.build.name} — дерево пасивок → Build Planner`);
+            toast(t("Білд додано в гру"), t("{name} — дерево пасивок → Build Planner", { name: r.build.name }));
             reload();
           }}
         >
-          {busy ? "Завантажую…" : "Додати за посиланням"}
+          {busy ? t("Завантажую…") : t("Додати за посиланням")}
         </FButton>
       </PanelSectionRow>
       <PanelSectionRow>
         <FButton style={btn} onClick={refreshDl}>
-          Перевірити Downloads ще раз
+          {t("Перевірити Downloads ще раз")}
         </FButton>
       </PanelSectionRow>
     </>
@@ -839,10 +886,10 @@ function xpHint(char?: number | null, area?: number | null, town?: boolean) {
   if (!char || !area || town) return null;
   const safe = 3 + Math.floor(char / 16);
   const d = char - area;
-  if (Math.abs(d) <= safe) return { ok: true, text: `Досвід повний (зона ${area}, ти ${char})` };
+  if (Math.abs(d) <= safe) return { ok: true, text: t("Досвід повний (зона {a}, ти {c})", { a: area, c: char }) };
   return d > 0
-    ? { ok: false, text: `Ти переріс зону на ${d} — досвід урізано. Йди далі по сюжету` }
-    : { ok: false, text: `Зона на ${-d} рівнів вища — досвід урізано й небезпечно` };
+    ? { ok: false, text: t("Ти переріс зону на {d} — досвід урізано. Йди далі по сюжету", { d }) }
+    : { ok: false, text: t("Зона на {d} рівнів вища — досвід урізано й небезпечно", { d: -d }) };
 }
 
 let nowCache: Client | null = null;
@@ -869,32 +916,31 @@ function OverlayCard() {
   return (
     <>
       <PanelSectionRow>
-        <H top={10}>Оверлей</H>
+        <H top={10}>{t("Оверлей")}</H>
       </PanelSectionRow>
       <PanelSectionRow>
         <div style={{ ...muted, marginBottom: 2 }}>
-          Під час гри в кутку екрана видно: де ти зараз (акт, зона чи мапа), порада для зони, які геми потрібні на твоєму рівні й що буде далі.
-          Дотики й кнопки проходять крізь оверлей, у меню Steam він ховається. Коли увімкнений лічильник FPS Steam, оверлей не видно — gamescope показує лише один такий шар.
+          {t("Під час гри в кутку екрана видно: де ти зараз (акт, зона чи мапа), порада для зони, які геми потрібні на твоєму рівні й що буде далі. Дотики й кнопки проходять крізь оверлей, у меню Steam він ховається. Коли увімкнений лічильник FPS Steam, оверлей не видно — gamescope показує лише один такий шар.")}
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <PToggle label="Оверлей у грі" checked={o.enabled} onChange={(v) => set("enabled", v)} />
+        <PToggle label={t("Оверлей у грі")} checked={o.enabled} onChange={(v) => set("enabled", v)} />
       </PanelSectionRow>
       {o.enabled && o.perf && (
         <PanelSectionRow>
-          <div style={{ ...muted, color: GOLD }}>Зараз увімкнений лічильник FPS Steam — поки він на екрані, оверлей не видно.</div>
+          <div style={{ ...muted, color: GOLD }}>{t("Зараз увімкнений лічильник FPS Steam — поки він на екрані, оверлей не видно.")}</div>
         </PanelSectionRow>
       )}
       {o.enabled && (
         <>
           <PanelSectionRow>
             <FButton style={btn} onClick={() => set("pos", o.pos === "right" ? "left" : "right")}>
-              Місце: {o.pos === "right" ? "праворуч" : "ліворуч"}
+              {t("Місце: {p}", { p: o.pos === "right" ? t("праворуч") : t("ліворуч") })}
             </FButton>
           </PanelSectionRow>
           <PanelSectionRow>
             <FButton style={btn} onClick={() => set("scale", nextScale[0])}>
-              Розмір: {curScale}
+              {t("Розмір: {s}", { s: t(curScale) })}
             </FButton>
           </PanelSectionRow>
         </>
@@ -919,47 +965,47 @@ function NowCard() {
         })
         .catch(() => undefined);
     tick();
-    const t = window.setInterval(tick, 5000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(tick, 5000);
+    return () => window.clearInterval(timer);
   }, [visible]);
   if (!c || !c.found || !c.running) return null;
   const xp = xpHint(c.level, c.area_level, c.town);
   return (
     <>
       <PanelSectionRow>
-        <H top={10}>Зараз у грі</H>
+        <H top={10}>{t("Зараз у грі")}</H>
       </PanelSectionRow>
       <PanelSectionRow>
         <Card>
           <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>
-            {c.char ? `${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? `, рівень ${c.level}` : ""}` : "Персонаж ще невідомий (з'явиться після першого рівня в цій сесії)"}
+            {c.char ? `${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? t(", рівень {l}", { l: c.level }) : ""}` : t("Персонаж ще невідомий (з'явиться після першого рівня в цій сесії)")}
           </div>
           {c.zone && (
             <div>
               {c.zone}
-              {c.area_level && !c.town ? ` · рівень зони ${c.area_level}` : ""}
+              {c.area_level && !c.town ? t(" · рівень зони {l}", { l: c.area_level }) : ""}
             </div>
           )}
           {xp && <div style={{ color: xp.ok ? GOOD : WARN, marginTop: 4 }}>{xp.text}</div>}
           {c.stage && (
             <div style={{ marginTop: 4 }}>
-              Етап білда для твого рівня: <b>{c.stage.name}</b>
+              {t("Етап білда для твого рівня:")} <b>{c.stage.name}</b>
             </div>
           )}
-          {(c.deaths ?? 0) > 0 && <div style={{ ...muted, marginTop: 4 }}>Смертей за сесію: {c.deaths}</div>}
+          {(c.deaths ?? 0) > 0 && <div style={{ ...muted, marginTop: 4 }}>{t("Смертей за сесію: {n}", { n: c.deaths })}</div>}
         </Card>
       </PanelSectionRow>
       {c.guide && (
         <PanelSectionRow>
           <Card>
-            <div style={{ color: GOLD, fontWeight: 700 }}>Акт {c.guide.act} · {c.zone}</div>
-            {c.guide.tips.map((t, i) => (
+            <div style={{ color: GOLD, fontWeight: 700 }}>{t("Акт {a} · {z}", { a: c.guide.act, z: c.zone })}</div>
+            {c.guide.tips.map((tip, i) => (
               <div key={i} style={{ marginTop: 2 }}>
-                • {t}
+                • {tip}
               </div>
             ))}
             {c.guide.rewards.length > 0 && (
-              <div style={{ marginTop: 4, color: GOOD }}>Нагорода: {c.guide.rewards.join(" · ")}</div>
+              <div style={{ marginTop: 4, color: GOOD }}>{t("Нагорода: {r}", { r: c.guide.rewards.join(" · ") })}</div>
             )}
           </Card>
         </PanelSectionRow>
@@ -967,20 +1013,20 @@ function NowCard() {
       {c.maps && c.maps.maps > 0 && (
         <PanelSectionRow>
           <Card>
-            <div style={{ color: GOLD, fontWeight: 700 }}>Мапи за сесію: {c.maps.maps}</div>
+            <div style={{ color: GOLD, fontWeight: 700 }}>{t("Мапи за сесію: {n}", { n: c.maps.maps })}</div>
             <div>
-              {c.maps.avg_s ? `Середній час ${Math.round(c.maps.avg_s / 60)} хв` : ""}
-              {c.maps.per_hour ? ` · ${c.maps.per_hour} мап/год` : ""}
-              {c.maps.deaths ? ` · смертей ${c.maps.deaths}` : ""}
+              {c.maps.avg_s ? t("Середній час {n} хв", { n: Math.round(c.maps.avg_s / 60) }) : ""}
+              {c.maps.per_hour ? t(" · {n} мап/год", { n: c.maps.per_hour }) : ""}
+              {c.maps.deaths ? t(" · смертей {n}", { n: c.maps.deaths }) : ""}
             </div>
             {c.maps.checked_n > 0 && (
               <div style={{ color: GOOD }}>
-                Перевірено L4 під час мап: {c.maps.checked_n} шт., ~{c.maps.checked_ex} ex
+                {t("Перевірено L4 під час мап: {n} шт., ~{ex} ex", { n: c.maps.checked_n, ex: c.maps.checked_ex })}
               </div>
             )}
             {c.maps.last.map((m, i) => (
               <div key={i} style={{ ...muted, marginTop: 2 }}>
-                {m.name} ({m.level}) · {m.open ? "триває" : m.dur ? `${Math.round(m.dur / 60)} хв` : "—"}
+                {m.name} ({m.level}) · {m.open ? t("триває") : m.dur ? t("{n} хв", { n: Math.round(m.dur / 60) }) : "—"}
                 {m.deaths ? ` · ☠ ${m.deaths}` : ""}
               </div>
             ))}
@@ -993,7 +1039,7 @@ function NowCard() {
 }
 
 /** Трекер білда: що потрібно саме зараз і що відкриється найближчими рівнями. */
-function TrackerCard({ t, levelGuess }: { t: Tracker; levelGuess?: boolean }) {
+function TrackerCard({ t: tk, levelGuess }: { t: Tracker; levelGuess?: boolean }) {
   const gem = (g: Gem) => (
     <div key={g.name + g.from + g.to} style={{ marginTop: 3 }}>
       <b>{g.name}</b>
@@ -1003,17 +1049,17 @@ function TrackerCard({ t, levelGuess }: { t: Tracker; levelGuess?: boolean }) {
   return (
     <>
       <PanelSectionRow>
-        <H top={10}>Трекер білда · рівень {t.level}{levelGuess ? " (останній відомий)" : ""}</H>
+        <H top={10}>{t("Трекер білда · рівень {l}", { l: tk.level })}{levelGuess ? t(" (останній відомий)") : ""}</H>
       </PanelSectionRow>
       <PanelSectionRow>
         <Card>
           <div style={muted}>
-            За білдом «{t.build}»{t.approx ? " · без розкладу за рівнями (повний білд)" : ""}
+            {t("За білдом «{b}»", { b: tk.build })}{tk.approx ? t(" · без розкладу за рівнями (повний білд)") : ""}
           </div>
-          {t.approx && (t.all ?? []).length > 0 && (
+          {tk.approx && (tk.all ?? []).length > 0 && (
             <>
-              <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>Геми білда</div>
-              {(t.all ?? []).map((g, i) => (
+              <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>{t("Геми білда")}</div>
+              {(tk.all ?? []).map((g, i) => (
                 <div key={i} style={{ marginTop: 3 }}>
                   <b>{g.name}</b>
                   {g.supports.length > 0 && <span style={muted}> + {g.supports.join(", ")}</span>}
@@ -1021,37 +1067,37 @@ function TrackerCard({ t, levelGuess }: { t: Tracker; levelGuess?: boolean }) {
               ))}
             </>
           )}
-          {t.now.length > 0 && (
+          {tk.now.length > 0 && (
             <>
-              <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>Геми зараз</div>
-              {t.now.slice(0, 14).map(gem)}
+              <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>{t("Геми зараз")}</div>
+              {tk.now.slice(0, 14).map(gem)}
             </>
           )}
-          {t.soon.length > 0 && (
+          {tk.soon.length > 0 && (
             <>
-              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>Скоро</div>
-              {t.soon.map((g, i) => (
+              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>{t("Скоро")}</div>
+              {tk.soon.map((g, i) => (
                 <div key={i} style={{ marginTop: 3 }}>
-                  <span style={{ color: WARN }}>з {g.from} рів.:</span> <b>{g.name}</b>
+                  <span style={{ color: WARN }}>{t("з {n} рів.:", { n: g.from })}</span> <b>{g.name}</b>
                   {g.supports.length > 0 && <span style={muted}> + {g.supports.join(", ")}</span>}
                 </div>
               ))}
             </>
           )}
-          {t.gear.length > 0 && (
+          {tk.gear.length > 0 && (
             <>
-              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>Спорядження</div>
-              {t.gear.map((g, i) => (
+              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>{t("Спорядження")}</div>
+              {tk.gear.map((g, i) => (
                 <div key={i} style={{ marginTop: 2 }}>
                   <span style={muted}>{g.slot}:</span> {g.unique ? <span style={{ color: "#d9853b" }}>{g.unique}</span> : g.hint || "—"}
                 </div>
               ))}
             </>
           )}
-          {t.notes.length > 0 && (
+          {tk.notes.length > 0 && (
             <>
-              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>Поради до пасивок</div>
-              {t.notes.map((n, i) => (
+              <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>{t("Поради до пасивок")}</div>
+              {tk.notes.map((n, i) => (
                 <div key={i} style={{ ...muted, marginTop: 2 }}>
                   {n}
                 </div>
@@ -1099,17 +1145,17 @@ function PricesTab() {
     <>
       <PanelSectionRow>
         <FButton style={btn} onClick={load}>
-          {busy ? "Оновлюю…" : "Оновити ціни"}
+          {busy ? t("Оновлюю…") : t("Оновити ціни")}
         </FButton>
       </PanelSectionRow>
       {error && (
         <PanelSectionRow>
-          <div style={muted}>Немає даних: {error}</div>
+          <div style={muted}>{t("Немає даних: {e}", { e: error })}</div>
         </PanelSectionRow>
       )}
       {!p && !error && (
         <PanelSectionRow>
-          <div style={muted}>Завантажую з poe.ninja…</div>
+          <div style={muted}>{t("Завантажую з poe.ninja…")}</div>
         </PanelSectionRow>
       )}
       {p && (
@@ -1119,8 +1165,8 @@ function PricesTab() {
               <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{p.league}</div>
               {div && <div>1 Divine ≈ {div} Exalted</div>}
               <div style={muted}>
-                Ціни в {p.primary}, джерело poe.ninja
-                {p.t ? ` · оновлено ${new Date(p.t * 1000).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                {t("Ціни в {c}, джерело poe.ninja", { c: p.primary })}
+                {p.t ? t(" · оновлено {time}", { time: new Date(p.t * 1000).toLocaleTimeString(LANG === "uk" ? "uk-UA" : "en-GB", { hour: "2-digit", minute: "2-digit" }) }) : ""}
               </div>
             </Card>
           </PanelSectionRow>
@@ -1152,7 +1198,10 @@ function PricesTab() {
 
 type ItemRes = { verdict: "good" | "ok" | "no" | "gem" | "unknown"; title: string; lines: string[]; slot?: string; build?: string; t?: number; kind?: string };
 const MAP_VERDICT: Record<string, string> = { good: "✅ Безпечна мапа", ok: "🟡 Обережно", no: "⛔ Небезпечна мапа" };
-const verdictOf = (r: ItemRes) => (r.kind === "waystone" ? MAP_VERDICT[r.verdict] : VERDICT[r.verdict]) ?? r.verdict;
+const verdictOf = (r: ItemRes) => {
+  const v = r.kind === "waystone" ? MAP_VERDICT[r.verdict] : VERDICT[r.verdict];
+  return v ? t(v) : r.verdict;
+};
 type PriceRes = { ok: boolean; title?: string; text: string; detail?: string; url?: string; total?: number; source?: string; wait?: number };
 type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
 const setPriceCheck = callable<[boolean], Res<{ price: boolean }>>("set_price_check");
@@ -1170,19 +1219,19 @@ const CCS = () => (window as any).controllerConfiguratorStore;
 
 async function openL4() {
   const s = CCS();
-  if (!s) throw new Error("редактор розкладок Steam недоступний (оновлення Steam?)");
+  if (!s) throw new Error(t("редактор розкладок Steam недоступний (оновлення Steam?)"));
   if (s.BIsPreviewing || s.m_locationPathname)
-    throw new Error("Закрий налаштування контролера Steam і спробуй ще раз");
+    throw new Error(t("Закрий налаштування контролера Steam і спробуй ще раз"));
   const c = (s.m_controllerList || []).find((x: any) => x.eControllerType === 102) ?? (s.m_controllerList || [])[0];
-  if (!c) throw new Error("вбудований контролер не знайдено");
+  if (!c) throw new Error(t("вбудований контролер не знайдено"));
   s.EnsureEditingConfiguration(POE2, c.nControllerIndex);
   await s.m_updatingEditingConfigurationPromise;
   const cfg = s.EditingConfiguration;
-  if (s.EditingConfigurationAppId !== POE2 || !cfg) throw new Error("Steam не відкрив розкладку PoE2");
+  if (s.EditingConfigurationAppId !== POE2 || !cfg) throw new Error(t("Steam не відкрив розкладку PoE2"));
   const set = cfg.sets?.[0];
   const group = set?.source_bindings?.find((b: any) => b.key === SRC_SW)?.active_group;
   const inp = group?.inputs?.find((i: any) => i.key === IN_L4);
-  if (!set || !group || group.mode !== 16 || !inp) throw new Error("L4 не знайдено в розкладці PoE2");
+  if (!set || !group || group.mode !== 16 || !inp) throw new Error(t("L4 не знайдено в розкладці PoE2"));
   return { idx: c.nControllerIndex, cfg, set, group, inp };
 }
 
@@ -1237,16 +1286,16 @@ async function bindL4Inner(): Promise<string> {
     return "already";
   }
   const acts = ctx.inp.activators ?? [];
-  if (acts.length === 0) throw new Error("L4 у розкладці PoE2 порожній — прив'яжи вручну: L4 → Left Control + C");
+  if (acts.length === 0) throw new Error(t("L4 у розкладці PoE2 порожній — прив'яжи вручну: L4 → Left Control + C"));
   if (ctx.cfg.sets.length !== 1 || acts.length !== 1 || acts[0].activation !== 1 || (acts[0].bindings ?? []).length !== 1)
-    throw new Error("L4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: L4 → Left Control + C");
+    throw new Error(t("L4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: L4 → Left Control + C"));
   const bk = await l4Backup({ activators: acts, url: ctx.cfg.url ?? "" });
-  if (!bk.ok || !bk.backup) throw new Error("Не вдалося зберегти резервну копію L4 — нічого не змінював");
+  if (!bk.ok || !bk.backup) throw new Error(t("Не вдалося зберегти резервну копію L4 — нічого не змінював"));
   await setL4(ctx, 0, { type: T_KEY, keyboard_key: { key: K_LCTRL } });
   ctx = await openL4();
   await setL4(ctx, ctx.inp.activators[0].bindings.length, { type: T_KEY, keyboard_key: { key: K_C } });
   ctx = await openL4();
-  if (!isOurs(ctx.inp)) throw new Error("Steam не зберіг прив'язку — спробуй ще раз або вручну");
+  if (!isOurs(ctx.inp)) throw new Error(t("Steam не зберіг прив'язку — спробуй ще раз або вручну"));
   await l4SetState(true);
   return "done";
 }
@@ -1276,8 +1325,8 @@ function ItemsTab() {
   useEffect(() => {
     if (!visible) return;
     load();
-    const t = window.setInterval(load, 4000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(load, 4000);
+    return () => window.clearInterval(timer);
   }, [visible]);
   const run = async (fn: () => Promise<void>) => {
     if (busyRef.current) return;
@@ -1298,14 +1347,13 @@ function ItemsTab() {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Оцінка предметів: білд і ціна · експеримент</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{t("Оцінка предметів: білд і ціна · експеримент")}</div>
           <div style={{ marginTop: 4 }}>
-            У грі наведи на предмет і натисни <b>L4</b> — поверх гри з'являться дві підказки: чи радить його автор білда (база, моди, рівень) і приблизна ціна (рідкісні — схожі на ринку pathofexile.com, унікальні й валюта — poe.ninja).
-            Це порівняння з порадами автора білда, а не точний розрахунок, як у Path of Building. Якщо після L4 гра перемикається на мишу й назад — напиши, це перевіряємо.
+            {t("У грі наведи на предмет і натисни")} <b>L4</b> {t("— поверх гри з'являться дві підказки: чи радить його автор білда (база, моди, рівень) і приблизна ціна (рідкісні — схожі на ринку pathofexile.com, унікальні й валюта — poe.ninja).")} {t("Це порівняння з порадами автора білда, а не точний розрахунок, як у Path of Building. Якщо після L4 гра перемикається на мишу й назад — напиши, це перевіряємо.")}
           </div>
           <div style={{ ...muted, marginTop: 4 }}>
-            L4: {st?.l4 ? "прив'язано до Ctrl+C ✓" : "ще не прив'язано"} · порівняння {st?.enabled ? "увімкнено" : "вимкнено"}
-            {st?.watching ? " · стежу за буфером" : ""}
+            {t("L4: {s} · порівняння {c}", { s: st?.l4 ? t("прив'язано до Ctrl+C ✓") : t("ще не прив'язано"), c: st?.enabled ? t("увімкнено") : t("вимкнено") })}
+            {st?.watching ? t(" · стежу за буфером") : ""}
           </div>
         </Card>
       </PanelSectionRow>
@@ -1316,34 +1364,36 @@ function ItemsTab() {
             run(async () => {
               if (st?.l4) {
                 const r = await unbindL4();
-                toast("L4 повернуто", r === "changed" ? "Прив'язку ти змінив сам — її не чіпав" : "Кнопка знову робить те, що й раніше");
+                toast(t("L4 повернуто"), r === "changed" ? t("Прив'язку ти змінив сам — її не чіпав") : t("Кнопка знову робить те, що й раніше"));
               } else {
                 const r = await bindL4();
-                toast("L4 прив'язано до Ctrl+C", r === "already" ? "Уже було налаштовано" : "У грі наведи на предмет і натисни L4");
+                toast(t("L4 прив'язано до Ctrl+C"), r === "already" ? t("Уже було налаштовано") : t("У грі наведи на предмет і натисни L4"));
               }
             })
           }
         >
-          {busy ? "Налаштовую…" : st?.l4 ? "Прибрати прив'язку L4" : "Налаштувати L4 для порівняння"}
+          {busy ? t("Налаштовую…") : st?.l4 ? t("Прибрати прив'язку L4") : t("Налаштувати L4 для порівняння")}
         </FButton>
       </PanelSectionRow>
       <PanelSectionRow>
-        <div style={{ ...muted, marginBottom: 2 }}>Ціни — для ліги {"«Conquerors of Wraeclast»"} (софткор); для HC і SSF поки не рахуються окремо.</div>
+        <div style={{ ...muted, marginBottom: 2 }}>{t("Ціни — для ліги «{l}» (софткор); для HC і SSF поки не рахуються окремо.", { l: "Conquerors of Wraeclast" })}</div>
       </PanelSectionRow>
       <PanelSectionRow>
         <FButton style={btn} onClick={() => run(async () => { await setItemCompare(!st?.enabled); })}>
-          {st?.enabled ? "Вимкнути порівняння" : "Увімкнути порівняння"}
+          {st?.enabled ? t("Вимкнути порівняння") : t("Увімкнути порівняння")}
         </FButton>
       </PanelSectionRow>
       <PanelSectionRow>
-        <FButton style={btn} onClick={() => run(async () => { await setPriceCheck(!(st?.price ?? true)); })}>
-          {st?.price ?? true ? "Ціну показувати: так" : "Ціну показувати: ні"} <span style={muted}>(працює разом із порівнянням)</span>
-        </FButton>
+        <PToggle
+          label={t("Показувати ціну")}
+          checked={st?.price ?? true}
+          onChange={(v) => run(async () => { await setPriceCheck(v); })}
+        />
       </PanelSectionRow>
       {st?.last_price && (
         <>
           <PanelSectionRow>
-            <H top={10}>Ціна останнього предмета</H>
+            <H top={10}>{t("Ціна останнього предмета")}</H>
           </PanelSectionRow>
           <PanelSectionRow>
             <Card>
@@ -1352,14 +1402,14 @@ function ItemsTab() {
               </div>
               {st.last_price.detail && <div style={muted}>{st.last_price.detail}</div>}
               <div style={{ ...muted, marginTop: 4 }}>
-                {st.last_price.source === "poe.ninja" ? "Джерело: poe.ninja" : "Джерело: ринок pathofexile.com — ціни виставлених схожих предметів, це орієнтир"}
+                {st.last_price.source === "poe.ninja" ? t("Джерело: poe.ninja") : t("Джерело: ринок pathofexile.com — ціни виставлених схожих предметів, це орієнтир")}
               </div>
             </Card>
           </PanelSectionRow>
           {st.last_price.url && (
             <PanelSectionRow>
               <FButton style={btn} onClick={() => Navigation.NavigateToExternalWeb(st.last_price!.url!)}>
-                Відкрити схожі на ринку
+                {t("Відкрити схожі на ринку")}
               </FButton>
             </PanelSectionRow>
           )}
@@ -1368,7 +1418,7 @@ function ItemsTab() {
       {last ? (
         <>
           <PanelSectionRow>
-            <H top={10}>Останній предмет</H>
+            <H top={10}>{t("Останній предмет")}</H>
           </PanelSectionRow>
           <PanelSectionRow>
             <Card>
@@ -1380,14 +1430,14 @@ function ItemsTab() {
                   {x}
                 </div>
               ))}
-              {last.build && <div style={{ ...muted, marginTop: 4 }}>Порівняно з: {last.build}</div>}
+              {last.build && <div style={{ ...muted, marginTop: 4 }}>{t("Порівняно з: {b}", { b: last.build })}</div>}
             </Card>
           </PanelSectionRow>
         </>
       ) : (
         <PanelSectionRow>
           <div style={{ ...muted, marginTop: 6 }}>
-            Ще жодного предмета. Якщо після L4 нічого не з'являється — гра в режимі геймпада може не копіювати предмет; напиши, перевіримо.
+            {t("Ще жодного предмета. Якщо після L4 нічого не з'являється — гра в режимі геймпада може не копіювати предмет; напиши, перевіримо.")}
           </div>
         </PanelSectionRow>
       )}
@@ -1422,8 +1472,8 @@ function Content() {
         setSt(r);
         setError("");
         if (r.filter.switched && r.filter.switched !== "done")
-          toast("Фільтр у грі перемкнено", `Тепер «${r.filter.switched}» — як на сайті NeverSink`);
-        else if (r.filter.switched === "done") toast("Фільтр у грі перемкнено", `Тепер «${r.filter.name}»`);
+          toast(t("Фільтр у грі перемкнено"), t("Тепер «{n}» — як на сайті NeverSink", { n: r.filter.switched }));
+        else if (r.filter.switched === "done") toast(t("Фільтр у грі перемкнено"), t("Тепер «{n}»", { n: r.filter.name }));
         if (!latestSeen && r.filter.latest) latestSeen = r.filter.latest;
       })
       .catch((e) => setError(String(e)));
@@ -1444,9 +1494,9 @@ function Content() {
     const btns = tabsRef.current?.querySelectorAll<HTMLElement>("button, [tabindex]");
     return btns?.[Math.max(0, TABS.findIndex(([id]) => id === lastTab))] ?? null;
   });
-  const setTab = (t: string) => {
-    lastTab = t;
-    setTabState(t);
+  const setTab = (id: string) => {
+    lastTab = id;
+    setTabState(id);
   };
   return (
     <div
@@ -1468,7 +1518,7 @@ function Content() {
                 onClick={() => setTab(id)}
                 style={{
                   ...(tab === id ? primary : dark),
-                  flex: `${label.length + 3} 1 0`,      // довші назви («Предмети») — ширша вкладка
+                  flex: `${t(label).length + 3} 1 0`,      // довші назви («Предмети») — ширша вкладка
                   minWidth: 0,
                   padding: "6px 0",
                   fontSize: 11.5,
@@ -1479,7 +1529,7 @@ function Content() {
                   textOverflow: "clip",
                 }}
               >
-                {label}
+                {t(label)}
               </FButton>
             ))}
           </Focusable>
@@ -1491,12 +1541,12 @@ function Content() {
         )}
         {!st && !error && (
           <PanelSectionRow>
-            <div style={muted}>Шукаю PoE2…</div>
+            <div style={muted}>{t("Шукаю PoE2…")}</div>
           </PanelSectionRow>
         )}
         {st && !st.install && (
           <PanelSectionRow>
-            <div style={muted}>Path of Exile 2 (Steam) не знайдено.</div>
+            <div style={muted}>{t("Path of Exile 2 (Steam) не знайдено.")}</div>
           </PanelSectionRow>
         )}
         {st && tab === "filter" && <FilterTab st={st} reload={reload} />}
@@ -1538,7 +1588,7 @@ function stageWatch() {
       }
       const n = r.stage?.name || "";
       if (n && lastStage && n !== lastStage)
-        toast(`Рівень ${r.level}: новий етап білда`, `Дерево пасивок → Build Planner → «${n}»`);
+        toast(t("Рівень {l}: новий етап білда", { l: r.level }), t("Дерево пасивок → Build Planner → «{n}»", { n }));
       if (n) lastStage = n;
       // нова зона кампанії — коротка підказка поверх гри
       const z = r.zone || "";
@@ -1551,7 +1601,7 @@ function stageWatch() {
           /* без збереження — лише до перезапуску */
         }
         const g = r.guide;
-        toast(`Акт ${g.act} · ${z}`, [...g.tips.slice(0, 2), ...(g.rewards.length ? [`Нагорода: ${g.rewards.join(", ")}`] : [])].join(" · "));
+        toast(t("Акт {a} · {z}", { a: g.act, z }), [...g.tips.slice(0, 2), ...(g.rewards.length ? [t("Нагорода: {r}", { r: g.rewards.join(", ") })] : [])].join(" · "));
       }
       // новий гем за білдом саме на цьому рівні
       const lv = r.level ?? 0;
@@ -1559,7 +1609,7 @@ function stageWatch() {
       if (lv && lastLevel && lv > lastLevel && lastNow.size && !r.level_guess) {
         const fresh = nowArr.filter((g) => !lastNow.has(g.name));
         if (fresh.length)
-          toast(`Рівень ${lv}: візьми ${fresh.map((g) => g.name).join(", ")}`,
+          toast(t("Рівень {l}: візьми {g}", { l: lv, g: fresh.map((g) => g.name).join(", ") }),
             fresh.map((g) => (g.supports.length ? `${g.name} + ${g.supports.join(", ")}` : g.name)).join(" · "));
       }
       if (lv) lastLevel = lv;
@@ -1571,9 +1621,10 @@ function stageWatch() {
 const onItem = (r: ItemRes) =>
   toaster.toast({ title: `${verdictOf(r)}: ${r.title}`, body: r.lines.slice(0, 3).join(" · "), duration: 7000 });
 const onPrice = (r: PriceRes) =>
-  toaster.toast({ title: `💰 ${r.title ?? ""}: ${r.text}`, body: r.detail ?? (r.ok ? "" : "Ціну не визначено"), duration: 7000 });
+  toaster.toast({ title: `💰 ${r.title ?? ""}: ${r.text}`, body: r.detail ?? (r.ok ? "" : t("Ціну не визначено")), duration: 7000 });
 
 export default definePlugin(() => {
+  callable<[string], Res<{ lang: string }>>("set_lang")(LANG).catch(() => undefined);
   if (!stageTimer) stageTimer = window.setInterval(stageWatch, 15000);
   addEventListener<[ItemRes]>("p2c_item", onItem);
   addEventListener<[PriceRes]>("p2c_price", onPrice);

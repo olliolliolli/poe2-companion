@@ -19,6 +19,9 @@ import zipfile
 import urllib.parse
 import urllib.request
 
+import i18n
+from i18n import t as _t
+
 APPID = "2694490"
 UA = "PoE2-Companion-Decky/0.7 (+https://github.com/olliolliolli/poe2-companion)"
 HOME = os.path.expanduser("~")
@@ -99,7 +102,7 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, hdrs, newurl):
         u = urllib.parse.urlparse(newurl)
         if u.scheme != "https" or (u.hostname or "") in LOCAL:
-            raise RuntimeError("перенаправлення не на https — відхилено")
+            raise RuntimeError(_t("перенаправлення не на https — відхилено"))
         return super().redirect_request(req, fp, code, msg, hdrs, newurl)
 
 
@@ -114,14 +117,14 @@ def http_get(url, limit=MAX_FILTER, timeout=20, accept=None):
     with _OPENER[0].open(req, timeout=timeout) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
-        raise RuntimeError("файл завеликий")
+        raise RuntimeError(_t("файл завеликий"))
     return data
 
 
 def _https(url):
     u = urllib.parse.urlparse(url.strip())
     if u.scheme != "https" or not u.netloc or (u.hostname or "") in LOCAL:
-        raise RuntimeError("потрібне посилання https://…")
+        raise RuntimeError(_t("потрібне посилання https://…"))
     return u
 
 
@@ -190,7 +193,7 @@ def filter_latest():
     if now - c.get("fail_t", 0) < 300:            # нещодавно не вдалося — не чекаємо мережу щоразу
         if c.get("tag"):
             return c
-        raise RuntimeError(c.get("error") or "GitHub недоступний")
+        raise RuntimeError(c.get("error") or _t("GitHub недоступний"))
     try:
         rel = _gh_api("releases/latest")
     except Exception as e:  # noqa: BLE001
@@ -207,7 +210,7 @@ def filter_latest():
 def filter_path(strictness, style):
     """Шлях файлу в репозиторії NeverSink."""
     if strictness not in STRICTNESS or style not in STYLES:
-        raise RuntimeError("невідомий варіант фільтра")
+        raise RuntimeError(_t("невідомий варіант фільтра"))
     if style == "DEFAULT":
         return f"NeverSink's filter 2 - {strictness}.filter"
     return f"(STYLE) {style}/NeverSink's filter 2 - {strictness} ({style.lower()}) .filter"
@@ -236,7 +239,7 @@ def fetch_filter(strictness, style, tag=None):
                 urllib.parse.quote(path)
             data = http_get(url)
             if not _valid_filter(data):
-                raise RuntimeError("завантажений файл не схожий на фільтр NeverSink")
+                raise RuntimeError(_t("завантажений файл не схожий на фільтр NeverSink"))
             atomic_write(cf, data)
             return data, tag
         except Exception as e:  # noqa: BLE001
@@ -246,8 +249,8 @@ def fetch_filter(strictness, style, tag=None):
                   key=os.path.getmtime, reverse=True)
     if best:
         with open(best[0], "rb") as f:
-            return f.read(), os.path.basename(os.path.dirname(best[0])) + " (офлайн)"
-    raise RuntimeError(f"не вдалося завантажити фільтр ({last}), а збереженої копії немає")
+            return f.read(), os.path.basename(os.path.dirname(best[0])) + " " + _t("(офлайн)")
+    raise RuntimeError(_t("не вдалося завантажити фільтр ({last}), а збереженої копії немає", last=last))
 
 
 def ns_name(strictness, style):
@@ -274,7 +277,7 @@ def _replace_old_filter(docs, old, new):
 def install_filter(strictness, style, docs=None):
     docs = docs or locate()["docs"]
     if not docs:
-        raise RuntimeError("спершу один раз запусти PoE2 — гра створить свої теки")
+        raise RuntimeError(_t("спершу один раз запусти PoE2 — гра створить свої теки"))
     data, tag = fetch_filter(strictness, style)
     name = ns_name(strictness, style)
     dest = os.path.join(docs, name + ".filter")
@@ -432,12 +435,12 @@ def activate_filter(name=None, docs=None):
         name = (load_json(os.path.join(DATA, "filter.json"), {}) or {}).get("name") or FILTER_NAME
     name = BAD_FN.sub("", str(name)).strip(" .")
     if not name or name in (".", ".."):
-        raise RuntimeError("неправильна назва фільтра")
+        raise RuntimeError(_t("неправильна назва фільтра"))
     if game_running():
-        raise RuntimeError(f"гра запущена — у грі: Options → Game → Item Filter → {name}, або закрий гру")
+        raise RuntimeError(_t("гра запущена — у грі: Options → Game → Item Filter → {name}, або закрий гру", name=name))
     path = os.path.join(docs or "", CONFIG_INI)
     if not docs or not os.path.isfile(os.path.join(docs, name + ".filter")) or not os.path.isfile(path):
-        raise RuntimeError("спершу встанови фільтр і один раз запусти гру")
+        raise RuntimeError(_t("спершу встанови фільтр і один раз запусти гру"))
     with open(path, "rb") as f:
         raw = f.read()
     bom = raw.startswith(b"\xef\xbb\xbf")
@@ -552,7 +555,7 @@ def ascendancy_name(a):
     if a in ASCENDANCY:
         return ASCENDANCY[a]
     m = re.fullmatch(r"([A-Za-z]+?)(\d)", a)
-    return f"{m.group(1).capitalize()} · асцендансі {m.group(2)}" if m else a[:1].upper() + a[1:]
+    return _t("{name} · асцендансі {n}", name=m.group(1).capitalize(), n=m.group(2)) if m else a[:1].upper() + a[1:]
 
 
 def gem_name(gid):
@@ -625,7 +628,7 @@ def _dl_dir():
 def _in_downloads(path):
     d, p = _dl_dir(), os.path.realpath(path)
     if not p.startswith(d + os.sep) or not os.path.isfile(p):
-        raise RuntimeError("файл не знайдено в Downloads")
+        raise RuntimeError(_t("файл не знайдено в Downloads"))
     return p
 
 
@@ -641,14 +644,14 @@ def _zip_builds(path, read=True):
     with zipfile.ZipFile(path) as z:
         infos = [i for i in z.infolist() if not i.is_dir()]
         if len(infos) > MAX_ZIP_ENTRIES:
-            raise RuntimeError("у ZIP забагато файлів")
+            raise RuntimeError(_t("у ZIP забагато файлів"))
         for i in infos:
             name = os.path.basename(i.filename.replace("\\", "/"))
             if not name.lower().endswith(".build") or i.file_size > MAX_BUILD:
                 continue
             total += i.file_size
             if total > 16 << 20:
-                raise RuntimeError("ZIP завеликий")
+                raise RuntimeError(_t("ZIP завеликий"))
             if not read:
                 out.append((os.path.splitext(name)[0], None))
                 continue
@@ -722,7 +725,7 @@ def import_bundle(paths, docs=None):
     Битий файл не зупиняє решту; усі оброблені (і невдалі) позначаються, щоб не пропонувати знову."""
     docs = docs or locate()["docs"]
     if not docs:
-        raise RuntimeError("спершу один раз запусти PoE2 — гра створить свої теки")
+        raise RuntimeError(_t("спершу один раз запусти PoE2 — гра створить свої теки"))
     builds, filt, author, errors = [], None, "", []
     ztitle = ""
     seen = _imported()
@@ -774,7 +777,7 @@ def import_bundle(paths, docs=None):
             continue
         try:
             if os.path.getsize(p) > MAX_FILTER or not _filter_info(p):
-                raise RuntimeError("файл не схожий на лут-фільтр")
+                raise RuntimeError(_t("файл не схожий на лут-фільтр"))
             with open(p, "rb") as f:
                 data = f.read()
             name = _filter_name(os.path.splitext(os.path.basename(p))[0], author, ztitle)
@@ -946,17 +949,17 @@ def save_build(raw, name=None, docs=None, overwrite=False, display=None, site=No
     """Зберегти .build (JSON). raw — bytes/str. Перевіряємо, що це справді JSON-об'єкт."""
     d = builds_dir(docs)
     if not d:
-        raise RuntimeError("спершу один раз запусти PoE2 — гра створить свої теки")
+        raise RuntimeError(_t("спершу один раз запусти PoE2 — гра створить свої теки"))
     if isinstance(raw, bytes):
         raw = raw.decode("utf-8-sig")
     if len(raw) > MAX_BUILD:
-        raise RuntimeError("білд завеликий")
+        raise RuntimeError(_t("білд завеликий"))
     try:
         data = json.loads(raw)
     except ValueError:
-        raise RuntimeError("це не файл білда (.build — це JSON)")
+        raise RuntimeError(_t("це не файл білда (.build — це JSON)"))
     if not isinstance(data, dict):
-        raise RuntimeError("це не файл білда")
+        raise RuntimeError(_t("це не файл білда"))
     if display:
         data["name"] = _fit(display)
         if site and not data.get("description"):
@@ -985,7 +988,7 @@ def save_build(raw, name=None, docs=None, overwrite=False, display=None, site=No
 def import_build_url(url, docs=None):
     u = _https(url)
     if (u.hostname or "").lower().endswith("mobalytics.gg"):
-        raise RuntimeError("Mobalytics дозволяє лише браузер — відкрий білд кнопкою «Mobalytics» і натисни Download")
+        raise RuntimeError(_t("Mobalytics дозволяє лише браузер — відкрий білд кнопкою «Mobalytics» і натисни Download"))
     data = http_get(u.geturl(), MAX_BUILD, accept="application/json, */*")
     name = os.path.splitext(os.path.basename(urllib.parse.unquote(u.path)))[0] or None
     return save_build(data, name if name and name.lower() not in ("build", "export", "download") else None, docs)
@@ -994,23 +997,23 @@ def import_build_url(url, docs=None):
 def delete_build(file, docs=None):
     d = builds_dir(docs)
     if not d:
-        raise RuntimeError("теки гри не знайдено")
+        raise RuntimeError(_t("теки гри не знайдено"))
     p = os.path.join(d, os.path.basename(file))
     if not file.endswith(".build") or not os.path.isfile(p):
-        raise RuntimeError("білд не знайдено")
+        raise RuntimeError(_t("білд не знайдено"))
     os.remove(p)
 
 
 def read_build(file, docs=None):
     d = builds_dir(docs)
     if not d:
-        raise RuntimeError("теки гри не знайдено")
+        raise RuntimeError(_t("теки гри не знайдено"))
     p = os.path.join(d, os.path.basename(file))
     data = load_json(p, None)
     if data is None:
-        raise RuntimeError("не вдалося прочитати білд")
+        raise RuntimeError(_t("не вдалося прочитати білд"))
     if not isinstance(data, dict):
-        raise RuntimeError("не вдалося прочитати білд")
+        raise RuntimeError(_t("не вдалося прочитати білд"))
     return {"summary": _summary(p, data), "plan": build_plan(data)}
 
 
@@ -1088,9 +1091,13 @@ def stage_for(level, docs=None, cls=None):
     return exact or best
 
 
-SLOT_UA = {"Weapon1": "Зброя", "Weapon2": "Зброя (2-й набір)", "Offhand1": "Друга рука", "Offhand2": "Друга рука (2-й набір)",
-           "Helm1": "Шолом", "BodyArmour1": "Броня", "Gloves1": "Рукавиці", "Boots1": "Чоботи", "Amulet1": "Амулет",
-           "Ring1": "Кільце", "Ring2": "Кільце 2", "Belt1": "Пояс", "Flask1": "Фласка", "Charm1": "Чарм"}
+def _slot_label(inv_id):
+    names = {"Weapon1": _t("Зброя"), "Weapon2": _t("Зброя (2-й набір)"), "Offhand1": _t("Друга рука"),
+             "Offhand2": _t("Друга рука (2-й набір)"), "Helm1": _t("Шолом"), "BodyArmour1": _t("Броня"),
+             "Gloves1": _t("Рукавиці"), "Boots1": _t("Чоботи"), "Amulet1": _t("Амулет"),
+             "Ring1": _t("Кільце"), "Ring2": _t("Кільце 2"), "Belt1": _t("Пояс"), "Flask1": _t("Фласка"),
+             "Charm1": _t("Чарм")}
+    return names.get(inv_id, inv_id or "")
 
 
 def _build_for(level, docs, cls):
@@ -1179,7 +1186,7 @@ def build_now(level, cls=None, docs=None, ahead=6):
             continue
         txt = plain(g.get("additional_text") or "")
         first = txt.split("\n")[0] if txt else ""
-        gear.append({"slot": SLOT_UA.get(g.get("inventory_id"), g.get("inventory_id") or ""),
+        gear.append({"slot": _slot_label(g.get("inventory_id")),
                      "unique": g.get("unique_name") or "", "hint": first[:60]})
     notes = []
     for p_ in data.get("passives") or []:
@@ -1279,7 +1286,7 @@ def map_summary(runs, prices=()):
     return {"maps": len(runs), "avg_s": int(total_t / len(done)) if done else None,
             "per_hour": round(len(done) / (total_t / 3600), 1) if total_t > 600 else None,
             "deaths": sum(r["deaths"] for r in runs), "checked_n": len(checked),
-            "checked_ex": round(sum(ex for _t, ex in checked), 1), "last": runs[-5:][::-1]}
+            "checked_ex": round(sum(ex for _n, ex in checked), 1), "last": runs[-5:][::-1]}
 
 
 _CAMPAIGN = {}
@@ -1292,7 +1299,11 @@ def zone_guide(zone):
     if not _CAMPAIGN:
         _CAMPAIGN.update(load_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), "campaign.json"), {}) or {})
     g = _CAMPAIGN.get(zone) or _CAMPAIGN.get(re.sub(r"\s*\((Past|Present)\)$", "", zone))
-    return g if isinstance(g, dict) else None
+    if not isinstance(g, dict):
+        return None
+    if i18n.LANG != "uk":            # мову читаємо в момент виклику
+        g = dict(g, tips=g.get("tips_en") or g.get("tips") or [], rewards=g.get("rewards_en") or g.get("rewards") or [])
+    return g
 
 
 def session_lines(lines):
@@ -1359,7 +1370,7 @@ KINDS = ("Currency",)
 
 def prices(kind="Currency", lg=None):
     if kind not in KINDS:
-        raise RuntimeError("невідомий розділ цін")
+        raise RuntimeError(_t("невідомий розділ цін"))
     cache = os.path.join(CACHE, f"prices_{kind}.json")
     c = load_json(cache, {}) or {}
     if c.get("lines") and time.time() - c.get("t", 0) < 3600:
@@ -1392,25 +1403,26 @@ def overlay_view(st):
     t = st.get("tracker") or {}
     maps = st.get("maps") or {}
     if st.get("in_map"):
-        title = f"Мапа: {st.get('zone')}"
+        title = _t("Мапа: {zone}", zone=st.get("zone"))
         if maps.get("maps"):
-            avg = f" · ~{round(maps['avg_s'] / 60)} хв/мапу" if maps.get("avg_s") else ""
-            lines.append(f"Мап за сесію: {maps['maps']}{avg}" + (f" · смертей: {maps['deaths']}" if maps.get("deaths") else ""))
+            avg = " · " + _t("~{n} хв/мапу", n=round(maps["avg_s"] / 60)) if maps.get("avg_s") else ""
+            lines.append(_t("Мап за сесію: {n}", n=maps["maps"]) + avg +
+                         (" · " + _t("смертей: {n}", n=maps["deaths"]) if maps.get("deaths") else ""))
     elif st.get("guide"):
         g = st["guide"]
-        title = f"Акт {g['act']} · {st.get('zone')}"
+        title = _t("Акт {act} · {zone}", act=g["act"], zone=st.get("zone"))
         lines += g.get("tips", [])[:2]
         if g.get("rewards"):
-            lines.append("Нагорода: " + ", ".join(g["rewards"][:2]))
+            lines.append(_t("Нагорода: {items}", items=", ".join(g["rewards"][:2])))
     elif st.get("zone"):
-        title = st["zone"] + (f" · рівень зони {st['area_level']}" if st.get("area_level") and not st.get("town") else "")
+        title = st["zone"] + (" · " + _t("рівень зони {n}", n=st["area_level"]) if st.get("area_level") and not st.get("town") else "")
     if st.get("level"):
-        lines.append(f"Рівень {st['level']}" + (" (останній відомий)" if st.get("level_guess") else "")
+        lines.append(_t("Рівень {n}", n=st["level"]) + (" " + _t("(останній відомий)") if st.get("level_guess") else "")
                      + (f" · {st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
     if t and not t.get("approx"):
         now = [g["name"] for g in t.get("now") or []][:4]
         if now:
-            lines.append("Геми: " + ", ".join(now))
+            lines.append(_t("Геми: {list}", list=", ".join(now)))
         for g in (t.get("soon") or [])[:2]:
-            lines.append(f"Скоро (з {g['from']}): {g['name']}")
+            lines.append(_t("Скоро (з {lvl}): {name}", lvl=g["from"], name=g["name"]))
     return title, lines
