@@ -23,6 +23,7 @@ import pricing as PR  # noqa: E402
 import i18n as I18N  # noqa: E402
 import r3watch as R3  # noqa: E402
 import tipocr as TO  # noqa: E402
+import pob as POB  # noqa: E402
 from i18n import t as _t  # noqa: E402,F401
 
 P.set_home(decky.DECKY_USER_HOME)
@@ -337,6 +338,13 @@ class Plugin:
                 st = await _run(self._item_settings)
                 want = st.get("r3", True) and await _run(P.game_running)
                 pads = await _run(R3.find_pads) if want else []
+                pob = getattr(self, "pob", None)
+                if pob is not None:
+                    if want and not pob.ready and not getattr(self, "pob_starting", False):
+                        self.pob_starting = True
+                        asyncio.get_event_loop().create_task(self._pob_start())
+                    elif not want and (pob.ready or pob.proc is not None):
+                        await pob.stop()
                 for path in list(self.r3_fds):
                     if path not in pads:
                         self._r3_close(path)
@@ -353,6 +361,14 @@ class Plugin:
             except Exception as e:  # noqa: BLE001
                 decky.logger.warning(f"R3: {e!r}")
             await asyncio.sleep(3)
+
+    async def _pob_start(self):
+        try:
+            await self.pob.start()
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"PoB: {e!r}")
+        finally:
+            self.pob_starting = False
 
     def _r3_close(self, path):
         fd = getattr(self, "r3_fds", {}).pop(path, None)
@@ -453,7 +469,24 @@ class Plugin:
                           _t("Розрахунок Path of Building ще недоступний")]}
 
     async def _pob_compare(self, pob, item, eq, name):
-        raise RuntimeError("PoB ще не інтегровано")
+        """Синтез збірки з активного білда (клас і рівень — з журналу гри) і розрахунок PoB2: новий ↔ надітий."""
+        st = await _run(self._now_state)
+        level, cls = st.get("level") or 1, st.get("cls")
+        data, bname, _file, _staged = await _run(P._build_for, level, P.locate()["docs"], cls)
+        if not data:
+            return {"verdict": "unknown", "title": name, "kind": "compare",
+                    "lines": [_t("Немає білда для розрахунку — встанови білд у «Білди»")]}
+        if not pob.ready and not await pob.start():
+            raise RuntimeError("PoB не стартував")
+        syn = await pob.ensure_build(data, level, cls)
+        if syn.get("unknownGems"):
+            decky.logger.info(f"PoB: невідомі геми {syn['unknownGems'][:6]}")
+        res = await pob.compare(item, eq)
+        if res.get("error"):
+            raise RuntimeError(res["error"])
+        v = {"better": "good", "worse": "no", "sidegrade": "ok"}.get(res.get("verdict"), "unknown")
+        return {"verdict": v, "title": name, "kind": "compare", "lines": list(res.get("summary") or [])[:3],
+                "build": bname or ""}
 
     def _ovl_visible(self):
         cfg = self._ovl_settings()
@@ -637,6 +670,9 @@ class Plugin:
         self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
         self.ovl = None
         self.ovl_task = asyncio.get_event_loop().create_task(self._ovl_loop())
+        pob = POB.PobServer(os.path.join(getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.abspath(__file__))),
+                                         "bin", "pob"), log=decky.logger.info)
+        self.pob = pob if pob.available() else None
         self.r3_task = asyncio.get_event_loop().create_task(self._r3_loop())
         try:
             r = await _run(P.migrate_filter_name)
@@ -662,6 +698,11 @@ class Plugin:
     async def _unload(self):
         for path in list(getattr(self, "r3_fds", {})):
             self._r3_close(path)
+        if getattr(self, "pob", None) is not None:
+            try:
+                await self.pob.stop()
+            except Exception:  # noqa: BLE001
+                pass
         for name in ("clip_task", "ovl_task", "r3_task"):
             t = getattr(self, name, None)
             if t:

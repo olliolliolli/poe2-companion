@@ -168,4 +168,5 @@ EN = {
     "PoB не запущено": "PoB is not running",
     "PoB не відповів вчасно": "PoB did not answer in time",
     "Рези: {list}": "Res: {list}",
+    "Немає білда для розрахунку — встанови білд у «Білди»": "No build to calculate with — install a build in “Builds”",
 }
