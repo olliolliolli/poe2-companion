@@ -319,16 +319,37 @@ def finish_pending(docs=None):
     return "done" if r == "switched" else ""
 
 
+def filter_header(path):
+    """VERSION / TYPE / STYLE із заголовка файлу NeverSink (якщо налаштування плагіна загублено)."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            head = f.read(2048)
+    except OSError:
+        return out
+    for k in ("VERSION", "TYPE", "STYLE"):
+        m = re.search(rf"^#\s*{k}:\s*(\S+)", head, re.M)
+        if m:
+            out[k.lower()] = m.group(1).strip()
+    return out
+
+
 def migrate_filter_name(docs=None):
     """Одноразово (0.4): Decky.filter → назва NeverSink; гра перемикається, коли закрита."""
     docs = docs or locate()["docs"]
     fpath = os.path.join(DATA, "filter.json")
     st = load_json(fpath, {}) or {}
-    if not docs or st.get("name") or not st.get("strictness"):
+    old = os.path.join(docs, FILTER_NAME + ".filter") if docs else ""
+    if not docs or st.get("name") or not os.path.isfile(old):
         return ""
-    old = os.path.join(docs, FILTER_NAME + ".filter")
-    if not os.path.isfile(old):
-        return ""
+    if not st.get("strictness"):
+        # 0.1–0.3 стирали свої налаштування при оновленні (Decky кличе _uninstall) — беремо з файлу
+        h = filter_header(old)
+        style = (h.get("style") or "DEFAULT").upper()
+        if h.get("type") not in STRICTNESS:
+            return ""
+        st.update(strictness=h["type"], style=style if style in STYLES else "DEFAULT",
+                  tag=h.get("version") or st.get("tag") or "")
     name = ns_name(st["strictness"], st.get("style") or "DEFAULT")
     if game_running():
         return "later"

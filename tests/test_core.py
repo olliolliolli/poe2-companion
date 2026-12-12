@@ -541,6 +541,16 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(P.stage_for(30, self.docs, "Witch")["name"], "Lvl 20-40 - Blood Mage")
         self.assertIsNone(P.stage_for(30, self.docs, "Ranger"))
 
+    def test_migrate_without_settings_reads_header(self):
+        with open(os.path.join(self.docs, "Decky.filter"), "w") as f:
+            f.write("# NeverSink's Indepth Loot Filter\n# VERSION:  1.0.0a\n# TYPE:     1-REGULAR\n# STYLE:    DEFAULT\nShow\n")
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w") as f:
+            f.write("[UI]\nitem_filter=Decky.filter\n")
+        with mock.patch.object(P, "game_running", return_value=None):
+            self.assertEqual(P.migrate_filter_name(self.docs), "NeverSink's filter 2 - 1-REGULAR")
+        st = P.load_json(os.path.join(P.DATA, "filter.json"))
+        self.assertEqual((st["strictness"], st["tag"]), ("1-REGULAR", "1.0.0a"))
+
 
 if __name__ == "__main__":
     unittest.main()
