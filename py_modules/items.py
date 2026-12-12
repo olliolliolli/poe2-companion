@@ -8,6 +8,11 @@ import re
 SEP = "--------"
 NUM = re.compile(r"[+-]?\d+(?:\.\d+)?")
 TAGS = re.compile(r"\s*\((implicit|rune|enchant|desecrated|fractured|crafted|augmented)\)\s*$", re.I)
+# розширений текст (PoE2 1.0 копіює його і звичайним Ctrl+C):
+#   { Prefix Modifier "Rotund" (Tier: 7) — Life }
+#   +110(100-119) to maximum Life
+ADV_HDR = re.compile(r'^\{\s*(?P<kind>[^"{}]*?Modifier)(?:\s+"(?P<name>[^"]*)")?(?:\s*\(Tier:\s*(?P<tier>\d+)\))?[^}]*\}$')
+RANGE = re.compile(r"(\d+(?:\.\d+)?)\((?:-?\d+(?:\.\d+)?)-(?:-?\d+(?:\.\d+)?)\)")
 
 # Item Class гри → слоти Build Planner
 SLOTS = {
@@ -67,9 +72,19 @@ def parse_item(text):
         if re.match(r"^Unidentified\b", lines[0]):
             it["unidentified"] = True
             continue
-        if any(ln.startswith(("Note:", "{", "\"")) for ln in lines):
+        if any(ln.startswith(("Note:", "\"")) for ln in lines):
             continue
+        tier = None
         for ln in lines:
+            h = ADV_HDR.match(ln)
+            if h:
+                tier = int(h.group("tier")) if h.group("tier") else None
+                continue                          # заголовок моду — тир запам'ятовуємо для наступного рядка
+            if ln.startswith("{"):
+                continue
+            ln = RANGE.sub(r"\1", ln).replace(" — Unscalable Value", "")
+            if tier is not None:
+                it.setdefault("tiers", {})[TAGS.sub("", ln)] = tier
             if re.match(r"^[A-Z][A-Za-z ]+: ", ln) and not ln.startswith("Grants Skill:"):
                 continue                         # властивість (Physical Damage: …), не мод
             if len(ln) < 120 and not ln.startswith("Place into") and not ln.startswith("Right click"):
