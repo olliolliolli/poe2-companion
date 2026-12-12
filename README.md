@@ -1,5 +1,7 @@
 # PoE2 Companion (Decky)
 
+![PoE2 Companion](assets/banner.jpg)
+
 Помічник для **Path of Exile 2** на Steam Deck / Lenovo Legion Go S — без виходу з гри (меню «…»):
 
 - **Лут-фільтри NeverSink** (MIT): строгість і стиль, встановлення в `Decky.filter`, оновлення під нову лігу, працює й без мережі з кешу. Команда `/itemfilter Decky` — одним натисканням у буфер.
