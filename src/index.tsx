@@ -7,6 +7,7 @@ import {
   PanelSection,
   PanelSectionRow,
   TextField,
+  ToggleField,
   showModal,
   staticClasses,
   useQuickAccessVisible,
@@ -762,7 +763,7 @@ function xpHint(char?: number | null, area?: number | null, town?: boolean) {
 
 let nowCache: Client | null = null;
 
-type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; top: boolean; perf: boolean };
+type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; perf: boolean };
 const overlaySettings = callable<[], Res<OvlSt>>("overlay_settings");
 const setOverlay = callable<[string, unknown], Res<OvlSt>>("set_overlay");
 const SCALES: [number, string][] = [[0.85, "дрібна"], [1, "звичайна"], [1.2, "велика"]];
@@ -784,38 +785,27 @@ function OverlayCard() {
   return (
     <>
       <PanelSectionRow>
-        <H top={10}>Панель поверх гри</H>
+        <H top={10}>Оверлей</H>
       </PanelSectionRow>
       <PanelSectionRow>
         <div style={{ ...muted, marginBottom: 2 }}>
           Під час гри в кутку екрана видно: де ти зараз (акт, зона чи мапа), порада для зони, які геми потрібні на твоєму рівні й що буде далі.
-          Дотики й кнопки проходять крізь неї, у меню Steam вона ховається. gamescope показує лише один такий шар — тож або панель, або лічильник FPS Steam.
+          Дотики й кнопки проходять крізь оверлей, у меню Steam він ховається. Коли увімкнений лічильник FPS Steam, оверлей не видно — gamescope показує лише один такий шар.
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <FButton style={{ ...btn, ...(o.enabled ? {} : primary) }} onClick={() => set("enabled", !o.enabled)}>
-          {o.enabled ? "Вимкнути панель" : "Увімкнути панель"}
-        </FButton>
+        <ToggleField label="Оверлей у грі" checked={o.enabled} onChange={(v) => set("enabled", v)} />
       </PanelSectionRow>
+      {o.enabled && o.perf && (
+        <PanelSectionRow>
+          <div style={{ ...muted, color: GOLD }}>Зараз увімкнений лічильник FPS Steam — поки він на екрані, оверлей не видно.</div>
+        </PanelSectionRow>
+      )}
       {o.enabled && (
         <>
           <PanelSectionRow>
             <FButton style={btn} onClick={() => set("pos", o.pos === "right" ? "left" : "right")}>
               Місце: {o.pos === "right" ? "праворуч" : "ліворуч"}
-            </FButton>
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <FButton style={btn} onClick={() => set("top", !o.top)}>
-              {o.top ? "Панель важливіша за лічильник FPS" : "Лічильник FPS важливіший за панель"}
-              <div style={{ ...muted, whiteSpace: "normal" }}>
-                {o.top
-                  ? o.perf
-                    ? "Лічильник FPS Steam увімкнений — поки панель видно, він прихований"
-                    : "Поки панель видно, лічильник FPS Steam ховається"
-                  : o.perf
-                    ? "Лічильник FPS зараз увімкнений — панелі не буде видно"
-                    : "Панель видно, поки лічильник FPS вимкнений"}
-              </div>
             </FButton>
           </PanelSectionRow>
           <PanelSectionRow>

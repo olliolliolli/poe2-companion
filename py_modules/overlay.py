@@ -6,8 +6,7 @@
 gamescope 3.16 малює ОДИН такий шар: з opacity трохи нижче за повну ми поступаємося оверлею
 продуктивності Steam, коли він увімкнений.
 
-stdin: по рядку JSON {"title": str, "lines": [str], "show": bool, "pos": "left"|"right", "scale": float,
-"top": bool — показувати замість лічильника FPS Steam}
+stdin: по рядку JSON {"title": str, "lines": [str], "show": bool, "pos": "left"|"right", "scale": float}
 """
 import json
 import os
@@ -23,11 +22,10 @@ from gi.repository import Gtk, GLib, GdkX11  # noqa: E402
 import cairo  # noqa: E402
 
 OPACITY = 0xFFFFFFFE        # трохи нижче за повну: видимий лічильник Steam (mangoapp) має пріоритет
-OPACITY_TOP = 0xFFFFFFFF    # «панель важливіша»: при нічиїй gamescope бере вище вікно — наше
 GOLD = (0.83, 0.68, 0.38)
 RED = (0.88, 0.21, 0.17)
 BONE = (0.91, 0.86, 0.77)
-state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0, "top": False}
+state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0}
 
 
 def xprop(xid, name, val):
@@ -139,7 +137,7 @@ win.connect("draw", draw)
 def _opacity():
     if not (state["show"] and (state["title"] or state["lines"])):
         return 0
-    return OPACITY_TOP if state.get("top") else OPACITY
+    return OPACITY
 
 
 buf = b""
@@ -161,12 +159,10 @@ def split_lines(data):
 
 def apply(msg):
     was = _opacity()
-    state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale", "top")})
+    state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale")})
     now = _opacity()
     if now != was:
         xprop(xid, "_NET_WM_WINDOW_OPACITY", now)   # 0 — gamescope шар не малює
-    if now == OPACITY_TOP:
-        win.get_window().raise_()                # нічию з лічильником Steam виграє верхнє вікно
 
 
 def on_stdin(src, cond):
