@@ -81,6 +81,7 @@ def parse_item(text):
                 tier = int(h.group("tier")) if h.group("tier") else None
                 continue                          # заголовок моду — тир запам'ятовуємо для наступного рядка
             if ln.startswith("{"):
+                tier = None
                 continue
             ln = RANGE.sub(r"\1", ln).replace(" — Unscalable Value", "")
             if tier is not None:
