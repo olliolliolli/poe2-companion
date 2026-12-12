@@ -117,6 +117,12 @@ class Plugin:
 
     async def _main(self):
         decky.logger.info("PoE2 Companion запущено")
+        try:
+            r = await _run(P.migrate_filter_name)
+            if r and r != "later":
+                decky.logger.info(f"фільтр Decky перейменовано на «{r}»")
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"міграція назви фільтра: {e!r}")
 
     async def _unload(self):
         pass

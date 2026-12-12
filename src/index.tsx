@@ -21,7 +21,7 @@ import { useGamepadScroll } from "./scroll";
 
 type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
 type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string; link?: string };
-type FilterSt = { installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
+type FilterSt = { name?: string; installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
   game?: { selected: string; loaded: string }; custom?: { name: string; t: number };
   running?: boolean; active?: boolean; custom_active?: boolean; reload_needed?: boolean };
 type Tracked = { link: string; host?: string; name: string; author: string; files: number; days: number; due: boolean; updated: number };
@@ -43,7 +43,7 @@ type Prices = { league: string; primary: string; rates: Record<string, number>; 
 const getStatus = callable<[], Res<Status>>("status");
 const filterOptions = callable<[], Res<{ strictness: string[]; styles: string[]; name: string }>>("filter_options");
 const activateFilter = callable<[string], Res<{ selected: string }>>("activate_filter");
-const installFilter = callable<[string, string], Res<{ tag: string; first: boolean }>>("install_filter");
+const installFilter = callable<[string, string], Res<{ tag: string; first: boolean; name: string; switch: string }>>("install_filter");
 const importBuild = callable<[string], Res<{ build: BuildSum }>>("import_build");
 type DlItem = { path: string; t: number; kind: "zip" | "build" | "filter"; name: string; builds?: string[]; class?: string };
 type Upd = { link: string; name: string; new: boolean; changed: number; added: number; stale?: string[] };
@@ -271,21 +271,29 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
   useEffect(() => {
     filterOptions().then((r) => r.ok && setOpts(r));
   }, []);
-  const name = opts?.name || "Decky";
+  // назва фільтра в грі — як на сайті NeverSink (для вибраної строгості / стилю)
+  const nsName = (sx: string, sy: string) =>
+    sy === "DEFAULT" ? `NeverSink's filter 2 - ${sx}` : `NeverSink's filter 2 - ${sx} (${sy.toLowerCase()})`;
+  const name = st.filter.name && st.filter.name !== "Decky" ? st.filter.name : nsName(strict, style);
   const f = st.filter;
   const install = async () => {
     setBusy(true);
     const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
     setBusy(false);
     if (!r.ok) { err(r); return; }
-    const body = !f.active
+    const nm = r.name || name;
+    const body = r.switch === "switched"
+      ? `У грі тепер «${nm}» — діятиме з наступного запуску`
+      : r.switch === "pending"
+        ? `Гра зараз використовує попередній фільтр — вибери «${nm}» в Options → Game → Item Filter`
+        : !f.active
       ? f.running
-        ? `У грі: Options → Game → Item Filter → ${name}`
-        : `Натисни «Зробити активним у грі» — або вибери ${name} в Options → Game → Item Filter`
+        ? `У грі: Options → Game → Item Filter → ${nm}`
+        : `Натисни «Зробити активним у грі» — або вибери «${nm}» в Options → Game → Item Filter`
       : f.running
         ? "Гра візьме оновлення після перезапуску або повторного вибору фільтра в Options → Game → Item Filter"
         : "Гра візьме його при наступному запуску";
-    toast(`Фільтр NeverSink ${r.tag} встановлено`, body);
+    toast(`«${nm}» ${r.tag} встановлено`, body);
     reload();
   };
   const activate = async (which: string) => {
@@ -303,7 +311,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, letterSpacing: "0.8px" }}>Лут-фільтр NeverSink</div>
           {f.installed ? (
             <div>
-              Встановлено {f.tag} · {STRICT_UA[f.strictness || ""] || f.strictness} · {f.style === "DEFAULT" ? "стандартний стиль" : f.style}
+              Встановлено «{f.name}» · {f.tag} · {STRICT_UA[f.strictness || ""] || f.strictness}
               {f.update && <div style={{ color: WARN, marginTop: 4 }}>Є новіша версія {f.latest} — натисни «Оновити»</div>}
             </div>
           ) : (

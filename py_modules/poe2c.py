@@ -20,13 +20,15 @@ import urllib.parse
 import urllib.request
 
 APPID = "2694490"
-UA = "PoE2-Companion-Decky/0.3 (+https://github.com/olliolliolli/poe2-companion)"
+UA = "PoE2-Companion-Decky/0.4 (+https://github.com/olliolliolli/poe2-companion)"
 HOME = os.path.expanduser("~")
 DATA = os.path.join(HOME, ".config", "poe2companion")
 CACHE = os.path.join(HOME, ".cache", "poe2companion")
 
 FILTER_REPO = "NeverSinkDev/NeverSink-Filter-for-PoE2"
-FILTER_NAME = "Decky"                       # у грі: Options → Game → Item Filter → Decky
+FILTER_NAME = "Decky"                       # стара назва (до 0.4) — мігруємо на назву NeverSink
+BAD_FN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')    # недопустимі в іменах файлів (Wine / Windows)
+MAX_BUILD_NAME = 40                         # як у Mobalytics: задовгі назви білдів валять гру (Deadlock)
 CONFIG_INI = "poe2_production_Config.ini"
 STRICTNESS = ["0-SOFT", "1-REGULAR", "2-SEMI-STRICT", "3-STRICT", "4-VERY-STRICT",
               "5-UBER-STRICT", "6-UBER-PLUS-STRICT"]
@@ -248,21 +250,69 @@ def fetch_filter(strictness, style, tag=None):
     raise RuntimeError(f"не вдалося завантажити фільтр ({last}), а збереженої копії немає")
 
 
+def ns_name(strictness, style):
+    """Назва як на сайті NeverSink: «NeverSink's filter 2 - 1-REGULAR» / «… - 0-SOFT (darkmode)»."""
+    return os.path.splitext(os.path.basename(filter_path(strictness, style)))[0].strip()
+
+
+def _replace_old_filter(docs, old, new):
+    """Прибрати попередній фільтр плагіна. Якщо гра саме його використовує — перемкнути на новий
+    (лише коли гра закрита); інакше лишити старий файл і повідомити. Повертає «pending»/«switched»/""."""
+    if not old or old == new or not os.path.isfile(os.path.join(docs, old + ".filter")):
+        return ""
+    sel = game_filter(docs)["selected"].lower()
+    if sel == (old + ".filter").lower():
+        if game_running():
+            return "pending"
+        activate_filter(new, docs)
+        os.remove(os.path.join(docs, old + ".filter"))
+        return "switched"
+    os.remove(os.path.join(docs, old + ".filter"))
+    return ""
+
+
 def install_filter(strictness, style, docs=None):
     docs = docs or locate()["docs"]
     if not docs:
         raise RuntimeError("спершу один раз запусти PoE2 — гра створить свої теки")
     data, tag = fetch_filter(strictness, style)
-    dest = os.path.join(docs, FILTER_NAME + ".filter")
+    name = ns_name(strictness, style)
+    dest = os.path.join(docs, name + ".filter")
     first = not os.path.isfile(dest)
     atomic_write(dest, data)
-    st = {"tag": tag, "strictness": strictness, "style": style, "t": int(time.time()), "path": dest}
     old = load_json(os.path.join(DATA, "filter.json"), {}) or {}
-    for k in ("custom", "last_author"):
+    prev = old.get("name") or (FILTER_NAME if os.path.isfile(os.path.join(docs, FILTER_NAME + ".filter")) else "")
+    switch = _replace_old_filter(docs, prev, name)
+    st = {"tag": tag, "strictness": strictness, "style": style, "t": int(time.time()), "path": dest, "name": name}
+    for k in ("custom", "last_author", "last_title"):
         if old.get(k):
             st[k] = old[k]
+    if switch == "pending":
+        st["pending_old"] = prev
     save_json(os.path.join(DATA, "filter.json"), st)
-    return {**st, "first": first}
+    return {**st, "first": first, "switch": switch}
+
+
+def migrate_filter_name(docs=None):
+    """Одноразово (0.4): Decky.filter → назва NeverSink; гра перемикається, коли закрита."""
+    docs = docs or locate()["docs"]
+    fpath = os.path.join(DATA, "filter.json")
+    st = load_json(fpath, {}) or {}
+    if not docs or st.get("name") or not st.get("strictness"):
+        return ""
+    old = os.path.join(docs, FILTER_NAME + ".filter")
+    if not os.path.isfile(old):
+        return ""
+    name = ns_name(st["strictness"], st.get("style") or "DEFAULT")
+    if game_running():
+        return "later"
+    if not os.path.isfile(os.path.join(docs, name + ".filter")):
+        shutil.copy2(old, os.path.join(docs, name + ".filter"))
+    _replace_old_filter(docs, FILTER_NAME, name)
+    st["name"] = name
+    st["path"] = os.path.join(docs, name + ".filter")
+    save_json(fpath, st)
+    return name
 
 
 def game_filter(docs):
@@ -309,7 +359,11 @@ def game_running():
 def activate_filter(name=None, docs=None):
     """Вибрати фільтр у грі без меню: [UI] item_filter=<name>.filter. Лише коли гра закрита."""
     docs = docs or locate()["docs"]
-    name = re.sub(r"[^A-Za-z0-9_-]", "", name or FILTER_NAME) or FILTER_NAME
+    if not name:
+        name = (load_json(os.path.join(DATA, "filter.json"), {}) or {}).get("name") or FILTER_NAME
+    name = BAD_FN.sub("", str(name)).strip(" .")
+    if not name or name in (".", ".."):
+        raise RuntimeError("неправильна назва фільтра")
     if game_running():
         raise RuntimeError(f"гра запущена — у грі: Options → Game → Item Filter → {name}, або закрий гру")
     path = os.path.join(docs or "", CONFIG_INI)
@@ -345,15 +399,17 @@ def filter_status(docs=None):
     run = game_running()
     st["running"] = bool(run)
     sel = st["game"]["selected"].lower()
+    name = st.get("name") or FILTER_NAME
+    st["name"] = name
     custom = ((st.get("custom") or {}).get("name") or "").lower()
-    st["active"] = sel == (FILTER_NAME + ".filter").lower()
+    st["active"] = sel == (name + ".filter").lower()
     st["custom_active"] = bool(custom) and sel == custom + ".filter"
     try:
-        ft = os.path.getmtime(os.path.join(docs, FILTER_NAME + ".filter")) if docs else None
+        ft = os.path.getmtime(os.path.join(docs, name + ".filter")) if docs else None
     except OSError:
         ft = None
     st["reload_needed"] = bool(run and ft and st["active"] and ft > run["t"])
-    dest = os.path.join(docs, FILTER_NAME + ".filter") if docs else ""
+    dest = os.path.join(docs, name + ".filter") if docs else ""
     st["installed"] = bool(dest and os.path.isfile(dest))
     try:
         st["latest"] = filter_latest()["tag"]
@@ -561,8 +617,13 @@ def downloads(home=None, since=0):
     return sorted(out, key=lambda x: -x["t"])[:30]
 
 
-def _filter_name(stem, author=""):
-    """Ім'я фільтра без пробілів (зручно для /itemfilter): Build-<автор або назва>."""
+def _filter_name(stem, author="", title=""):
+    """Назва фільтра під білд — як білд на сайті («[1.0] Trinity Cyclone - Worldcutter»);
+    без назви — Build-<автор>."""
+    if title:
+        t = BAD_FN.sub("-", title.split(" - ")[0]).strip(" .")[:60]
+        if t:
+            return t
     stem = re.sub(r"\s*\(\d+\)$", "", stem)          # «config (1)» — друге завантаження Chromium
     base = author or stem
     if base.lower() in ("config", "filter", "loot filter", "lootfilter"):
@@ -578,6 +639,7 @@ def import_bundle(paths, docs=None):
     if not docs:
         raise RuntimeError("спершу один раз запусти PoE2 — гра створить свої теки")
     builds, filt, author, errors = [], None, "", []
+    ztitle = ""
     seen = _imported()
     files = []
     for p in list(paths)[:MAX_ZIP_ENTRIES]:
@@ -589,10 +651,16 @@ def import_bundle(paths, docs=None):
         ext = os.path.splitext(p)[1].lower()
         try:
             if ext == ".zip":
+                title = site_title(os.path.splitext(os.path.basename(p))[0])
                 for name, raw in _zip_builds(p):
-                    b = save_build(raw, name, docs, overwrite=True)
+                    try:
+                        inner = str((json.loads(raw.decode("utf-8-sig")) or {}).get("name") or name)
+                    except (ValueError, AttributeError):
+                        inner = name
+                    b = save_build(raw, name, docs, overwrite=True, display=site_build_name(inner, title), site=title)
                     builds.append(b)
                     author = author or b.get("author", "")
+                ztitle = ztitle or title
             elif ext == ".build":
                 with open(p, "rb") as f:
                     b = save_build(f.read(MAX_BUILD + 1), os.path.splitext(os.path.basename(p))[0], docs, overwrite=True)
@@ -606,6 +674,10 @@ def import_bundle(paths, docs=None):
         st["last_author"] = {"name": author, "t": int(time.time())}
     elif time.time() - (st.get("last_author") or {}).get("t", 0) < 1800:
         author = st["last_author"]["name"]          # фільтр докачався вже після ZIP білда
+    if ztitle:
+        st["last_title"] = {"name": ztitle, "t": int(time.time())}
+    elif time.time() - (st.get("last_title") or {}).get("t", 0) < 1800:
+        ztitle = st["last_title"]["name"]
     for p in files:
         if not p.lower().endswith(".filter"):
             continue
@@ -614,7 +686,7 @@ def import_bundle(paths, docs=None):
                 raise RuntimeError("файл не схожий на лут-фільтр")
             with open(p, "rb") as f:
                 data = f.read()
-            name = _filter_name(os.path.splitext(os.path.basename(p))[0], author)
+            name = _filter_name(os.path.splitext(os.path.basename(p))[0], author, ztitle)
             atomic_write(os.path.join(docs, name + ".filter"), data)
             filt = name
             st["custom"] = {"name": name, "t": int(time.time())}
@@ -692,7 +764,8 @@ def _track_builds(builds):
         added = sum(1 for b in bl if not b.get("existed"))
         new_files = {b["file"] for b in bl}
         stale = sorted(set(prev.get("files") or []) - new_files)
-        name = _group_name([b.get("name") or "" for b in bl])[:80] or prev.get("name") or "build"
+        site = next((b["site"] for b in bl if b.get("site")), "")
+        name = (site.split(" - ")[0] if site else _group_name([b.get("name") or "" for b in bl]))[:80]             or prev.get("name") or "build"
         known = bool(prev) or any(b.get("existed") for b in bl)
         tr[link] = {"name": name, "author": bl[0].get("author") or prev.get("author", ""),
                     "files": sorted(new_files), "installed": prev.get("installed") or now, "checked": now,
@@ -744,7 +817,25 @@ def list_builds(docs=None):
     return sorted(out, key=lambda x: -x.get("t", 0))
 
 
-def save_build(raw, name=None, docs=None, overwrite=False):
+def site_title(zip_stem):
+    """Назва білда на сайті з імені ZIP Mobalytics («/» у назві файлу стає двома пробілами)."""
+    t = re.sub(r"\s*\(\d+\)$", "", zip_stem).strip()
+    return re.sub(r"\s{2,}", " / ", t)
+
+
+def site_build_name(stage_name, title):
+    """«Endgame - [1.0] Trinity Cyclone / Worldc» (обрізано сайтом) → «Endgame - Trinity Cyclone / Worldcutter»
+    у межах MAX_BUILD_NAME: етап + головна частина назви з сайту без «[1.0]»."""
+    stage = stage_name.split(" - ", 1)[0].strip() if " - " in stage_name else ""
+    main = re.sub(r"^\[[^\]]{1,12}\]\s*", "", title).split(" - ")[0].strip() or title
+    full = f"{stage} - {main}" if stage else main
+    if len(full) <= MAX_BUILD_NAME:
+        return full
+    room = MAX_BUILD_NAME - (len(stage) + 3 if stage else 0) - 1
+    return (f"{stage} - " if stage else "") + main[:max(8, room)].rstrip() + "…"
+
+
+def save_build(raw, name=None, docs=None, overwrite=False, display=None, site=None):
     """Зберегти .build (JSON). raw — bytes/str. Перевіряємо, що це справді JSON-об'єкт."""
     d = builds_dir(docs)
     if not d:
@@ -759,9 +850,14 @@ def save_build(raw, name=None, docs=None, overwrite=False):
         raise RuntimeError("це не файл білда (.build — це JSON)")
     if not isinstance(data, dict):
         raise RuntimeError("це не файл білда")
-    base = _safe_name(name or _summary("x.build", data)["name"])
+    if display:
+        data["name"] = display[:MAX_BUILD_NAME]
+        if site and not data.get("description"):
+            data["description"] = site[:300] + (f"\n{data['link']}" if data.get("link") else "")
+        raw = json.dumps(data, ensure_ascii=False, indent=1)
+    base = _safe_name(BAD_FN.sub("-", display) if display else (name or _summary("x.build", data)["name"]))
     if not isinstance(data.get("name"), str) or not data["name"].strip():
-        data["name"] = base                      # name — обов'язкове поле Build Planner
+        data["name"] = base[:MAX_BUILD_NAME]      # name — обов'язкове поле Build Planner
         raw = json.dumps(data, ensure_ascii=False, indent=1)
     path = os.path.join(d, base + ".build")
     i = 2
@@ -774,7 +870,7 @@ def save_build(raw, name=None, docs=None, overwrite=False):
         changed = old != data                     # порівнюємо зміст, а не форматування
     atomic_write(path, raw)
     out = _summary(path, data)
-    out.update(existed=existed, changed=changed, link=str(data.get("link") or "")[:300])
+    out.update(existed=existed, changed=changed, link=str(data.get("link") or "")[:300], site=site or "")
     return out
 
 
