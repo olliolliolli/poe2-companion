@@ -63,10 +63,14 @@ let ticking = false;
 const failed = new Set<string>();
 const bundleListeners = new Set<(b: Bundle) => void>();
 
-function stages(n: number) {
+function plural(n: number, one: string, few: string, many: string) {
   const m10 = n % 10, m100 = n % 100;
-  const w = m10 === 1 && m100 !== 11 ? "етап" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "етапи" : "етапів";
+  const w = m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
   return `${n} ${w}`;
+}
+
+function stages(n: number) {
+  return plural(n, "етап", "етапи", "етапів");
 }
 
 function updText(u: Upd[] | undefined) {
@@ -481,9 +485,11 @@ function groupBuilds(list: BuildSum[]) {
   }
   return [...by.values()].map((items) => {
     const names = items.map((x) => x.name);
+    const rest = (n: string) => n.split(" - ").slice(1).join(" - ");
+    // заголовок — найповніша назва етапу (без «...», яким обрізано довгі назви)
     const title =
       items.length > 1
-        ? names[0].split(" - ").slice(1).join(" - ") || names[0]
+        ? names.map(rest).filter(Boolean).sort((a, b) => Number(a.endsWith("...")) - Number(b.endsWith("...")) || b.length - a.length)[0] || names[0]
         : names[0];
     return { title, items: items.sort((a, b) => stageOrder(a.name) - stageOrder(b.name)) };
   });
@@ -502,10 +508,10 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
   const [, force] = useState(0);
   const classes = new Map<string, BuildSum[]>();
   for (const b of builds) {
-    const c = b.base || "Інше";
+    const c = b.base || "Без класу";
     classes.set(c, [...(classes.get(c) ?? []), b]);
   }
-  const sorted = [...classes.entries()].sort(([a], [b]) => (a === "Інше" ? 1 : b === "Інше" ? -1 : a.localeCompare(b)));
+  const sorted = [...classes.entries()].sort(([a], [b]) => (a === "Без класу" ? 1 : b === "Без класу" ? -1 : a.localeCompare(b)));
   return (
     <>
       {sorted.map(([cls, list]) => {
@@ -523,7 +529,7 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
                 }}
               >
                 <div style={{ fontWeight: 700 }}>
-                  {on ? "▾" : "▸"} {cls} · {groups.length} {groups.length === 1 ? "білд" : groups.length < 5 ? "білди" : "білдів"}
+                  {on ? "▾" : "▸"} {cls} · {plural(groups.length, "білд", "білди", "білдів")}
                 </div>
                 {ascs && <div style={{ ...muted, color: on ? "#f0dcc0" : muted.color }}>{ascs}</div>}
               </FButton>
@@ -532,10 +538,12 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
               groups.map((g) =>
                 g.items.length === 1 ? (
                   <PanelSectionRow key={g.items[0].file}>
-                    <FButton style={{ ...btn, textAlign: "left", marginLeft: 12, width: "calc(100% - 12px)" }} onClick={() => open(g.items[0].file)}>
-                      <div style={{ fontWeight: 600 }}>{g.items[0].name}</div>
-                      {g.items[0].author && <div style={muted}>{g.items[0].author}</div>}
-                    </FButton>
+                    <div style={{ paddingLeft: 12 }}>
+                      <FButton style={{ ...btn, textAlign: "left" }} onClick={() => open(g.items[0].file)}>
+                        <div style={{ fontWeight: 600 }}>{g.items[0].name}</div>
+                        {g.items[0].author && <div style={muted}>{g.items[0].author}</div>}
+                      </FButton>
+                    </div>
                   </PanelSectionRow>
                 ) : (
                   <div key={g.title + g.items[0].file}>
@@ -546,9 +554,11 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
                     </PanelSectionRow>
                     {g.items.map((b) => (
                       <PanelSectionRow key={b.file}>
-                        <FButton style={{ ...btn, textAlign: "left", marginLeft: 12, width: "calc(100% - 12px)", padding: "6px 10px" }} onClick={() => open(b.file)}>
-                          {b.name.split(" - ")[0]}
-                        </FButton>
+                        <div style={{ paddingLeft: 12 }}>
+                          <FButton style={{ ...btn, textAlign: "left", padding: "6px 10px" }} onClick={() => open(b.file)}>
+                            {b.name.split(" - ")[0]}
+                          </FButton>
+                        </div>
                       </PanelSectionRow>
                     ))}
                   </div>
