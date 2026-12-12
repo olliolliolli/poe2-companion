@@ -147,7 +147,7 @@ class Plugin:
         st.setdefault("enabled", True)
         st.setdefault("pos", "left")
         st.setdefault("scale", 1.0)
-        st.setdefault("top", True)            # інакше з увімкненим лічильником FPS панелі не видно
+        st.pop("top", None)                   # пріоритет над лічильником FPS прибрано (0.8.1)
         return st
 
     async def overlay_settings(self):
@@ -158,7 +158,7 @@ class Plugin:
 
     async def set_overlay(self, key, value):
         st = self._ovl_settings()
-        if key in ("enabled", "top"):
+        if key == "enabled":
             st[key] = bool(value)
         elif key == "pos" and value in ("left", "right"):
             st[key] = value
@@ -258,8 +258,7 @@ class Plugin:
                     tick += 1
                     title, lines = view
                     msg = {"title": title, "lines": lines, "show": bool(title or lines) and focus == int(P.APPID),
-                           "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0),
-                           "top": bool(cfg.get("top"))}
+                           "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0)}
                     if self.ovl is not None and msg != getattr(self, "ovl_last", None):
                         self.ovl.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
                         await self.ovl.stdin.drain()
