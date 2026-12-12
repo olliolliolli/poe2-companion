@@ -497,6 +497,44 @@ class CoreTests(unittest.TestCase):
             P.install_filter("1-REGULAR", "DEFAULT", self.docs)
         self.assertTrue(os.path.isfile(os.path.join(self.docs, n + ".filter.p2c.bak")))
 
+    def test_session_town_relogin_act(self):
+        L = [
+            "2026/12/12 13:00:00 1 a [INFO Client 1] ***** LOG FILE OPENING *****",
+            "2026/12/12 13:00:01 1 a [INFO Client 1] : Old (Monk) is now level 9",
+            "2026/12/12 13:41:00 1 a ***** LOG FILE OPENING *****",
+            "2026/12/12 13:42:00 1 a [DEBUG Client 360] Generating level 1 area \"G1_1\" with seed 1",
+            "2026/12/12 13:42:01 1 a [INFO Client 360] : DarthRev_ (Witch) is now level 2",
+            "2026/12/12 13:42:40 1 a [DEBUG Client 360] Generating level 15 area \"G1_town\" with seed 2",
+            "2026/12/12 13:42:41 1 a [DEBUG Client 360] [SCENE] Set Source [Clearfell Encampment]",
+            "2026/12/12 13:42:42 1 a [DEBUG Client 360] [SCENE] Set Source [Act 1]",
+        ]
+        st = P.parse_client(P.session_lines(L))
+        self.assertEqual((st["char"], st["level"], st["town"], st["zone"]), ("DarthRev_", 2, True, "Clearfell Encampment"))
+        L.append("2026/12/12 14:00:15 1 a [INFO Client 360] Async connecting to fra.login.pathofexile2.com:20481")
+        st = P.parse_client(P.session_lines(L))
+        self.assertIsNone(st["char"])
+
+    def test_stage_for_level(self):
+        for n in ("Lvl 1-23 - Trinity", "Lvl 23-46 - Trinity", "Endgame - Trinity"):
+            P.save_build(json.dumps({"name": n}), n, self.docs)
+        self.assertEqual(P.stage_for(30, self.docs)["name"], "Lvl 23-46 - Trinity")
+        self.assertEqual(P.stage_for(80, self.docs)["name"], "Endgame - Trinity")
+        self.assertIsNone(P.stage_for(None, self.docs))
+
+    def test_client_source_prefers_latest(self):
+        logs = os.path.join(self.tmp, "logs")
+        os.makedirs(logs)
+        c, l = os.path.join(logs, "Client.txt"), os.path.join(logs, "LatestClient.txt")
+        for x in (c, l):
+            open(x, "w").close()
+        self.assertEqual(P.client_source(c), l)
+        os.remove(l)
+        self.assertEqual(P.client_source(c), c)
+
+    def test_build_plan_link_https_only(self):
+        self.assertEqual(P.build_plan({"name": "x", "link": "steam://run/1"})["link"], "")
+        self.assertEqual(P.build_plan({"name": "x", "link": "https://a.b/c"})["link"], "https://a.b/c")
+
 
 if __name__ == "__main__":
     unittest.main()

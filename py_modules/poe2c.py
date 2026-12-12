@@ -375,7 +375,7 @@ def game_running():
         try:
             with open(f"/proc/{d}/cmdline", "rb") as f:
                 cmd = f.read().lower()
-            if b"pathofexile" in cmd and b".exe" in cmd:
+            if b"path of exile 2" in cmd and b".exe" in cmd:
                 return {"pid": int(d), "t": _proc_start(d)}
         except (OSError, ValueError, StopIteration, IndexError):
             continue
@@ -420,13 +420,16 @@ def activate_filter(name=None, docs=None):
 
 def filter_status(docs=None):
     docs = docs if docs is not None else locate()["docs"]
+    switched = ""
     if docs and not game_running():
         try:
-            migrate_filter_name(docs)
-            finish_pending(docs)
+            m = migrate_filter_name(docs)
+            f = finish_pending(docs)
+            switched = m if m and m != "later" else ("pending" if f == "switched" else "")
         except Exception:  # noqa: BLE001 — статус показуємо за будь-яких умов
             pass
     st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
+    st["switched"] = switched
     st["game"] = game_filter(docs) if docs else {"selected": "", "loaded": ""}
     run = game_running()
     st["running"] = bool(run)
@@ -443,12 +446,9 @@ def filter_status(docs=None):
     st["reload_needed"] = bool(run and ft and st["active"] and ft > run["t"])
     dest = os.path.join(docs, name + ".filter") if docs else ""
     st["installed"] = bool(dest and os.path.isfile(dest))
-    try:
-        st["latest"] = filter_latest()["tag"]
-    except Exception:
-        st["latest"] = None
+    st["latest"] = (load_json(os.path.join(CACHE, "filter_latest.json"), {}) or {}).get("tag")   # без мережі
     st["update"] = bool(st["installed"] and st.get("latest") and st.get("tag") and
-                        not str(st["tag"]).startswith(st["latest"]))
+                        str(st["tag"]).split(" ")[0] != st["latest"])
     return st
 
 
@@ -553,7 +553,7 @@ def build_plan(data):
             gear.append({"slot": g.get("inventory_id", ""), "lv": _interval(g),
                          "unique": g.get("unique_name") or "", "note": plain(g.get("additional_text"))})
     return {"name": data.get("name") or "", "author": data.get("author") or "",
-            "link": data.get("link") or "", "class": ascendancy_name(data.get("ascendancy") or ""),
+            "link": _https_link(str(data.get("link") or "")), "class": ascendancy_name(data.get("ascendancy") or ""),
             "description": plain(data.get("description"))[:2000],
             "skills": sorted(skills, key=lambda x: x["lv"][0]),
             "passive_stages": [{"lv": list(k), "count": v} for k, v in sorted(stages.items())],
@@ -971,6 +971,9 @@ RE_LEVEL = re.compile(_P + r": (?P<char>\S+) \((?P<cls>[^)]+)\) is now level (?P
 RE_DEATH = re.compile(_P + r": (?P<char>\S+) has been slain\.")
 RE_WHISPER = re.compile(_P + r"@From (?:<[^>]*> )?(?P<who>[^:]+): (?P<msg>.*)$")
 IGNORE_ZONES = {"(null)", "(unknown)"}
+RE_LOGIN = re.compile(_P + r"Async connecting to \S*login")
+RE_ACT = re.compile(r"^Act \d+$")
+RE_TOWN = re.compile(r"(?i)town|hideout")
 
 
 def tail_lines(path, max_bytes=512 << 10):
@@ -986,6 +989,35 @@ def tail_lines(path, max_bytes=512 << 10):
     return lines[1:] if size > max_bytes else lines
 
 
+def client_source(client):
+    """LatestClient.txt — рівно остання сесія (гра пише його поруч із Client.txt)."""
+    latest = os.path.join(os.path.dirname(client), "LatestClient.txt")
+    try:
+        if os.path.isfile(latest) and os.path.getmtime(latest) >= os.path.getmtime(client) - 5:
+            return latest
+    except OSError:
+        pass
+    return client
+
+
+RE_STAGE = re.compile(r"(?i)\bLvl\s*(\d+)\s*-\s*(\d+)")
+
+
+def stage_for(level, docs=None):
+    """Етап білда в BuildPlanner під рівень персонажа: «Lvl 23-46 - …» (Mobalytics) або «Endgame» після 65."""
+    if not level:
+        return None
+    best = None
+    for b in list_builds(docs):
+        n = b.get("name") or ""
+        m = RE_STAGE.search(n)
+        if m and int(m.group(1)) <= level < int(m.group(2)):
+            return {"name": n, "file": b["file"]}
+        if not m and re.search(r"(?i)\bendgame\b", n) and level >= 65 and not best:
+            best = {"name": n, "file": b["file"]}
+    return best
+
+
 def session_lines(lines):
     """Лише поточна сесія гри: після останнього «***** LOG FILE OPENING *****»."""
     for i in range(len(lines) - 1, -1, -1):
@@ -997,16 +1029,20 @@ def session_lines(lines):
 def parse_client(lines, char=None):
     """Стан з хвоста журналу: зона, рівень зони, персонаж, рівень, смерті, шепоти."""
     st = {"zone": None, "area_level": None, "char": None, "cls": None, "level": None,
-          "deaths": 0, "whispers": [], "zone_since": None}
+          "deaths": 0, "whispers": [], "zone_since": None, "town": False}
     for ln in lines:
         ts = ln[:19] if re.match(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d", ln) else None
+        if RE_LOGIN.search(ln):                 # повернення до входу / інший персонаж
+            st.update(char=None, cls=None, level=None, deaths=0, zone=None, area_level=None, town=False)
+            continue
         m = RE_GEN.search(ln)
         if m:
             st["area_level"] = int(m.group("lvl"))
+            st["town"] = bool(RE_TOWN.search(m.group("area")))
             continue
         for rz in RE_ZONE:
             m = rz.search(ln)
-            if m and m.group("zone") not in IGNORE_ZONES:
+            if m and m.group("zone") not in IGNORE_ZONES and not RE_ACT.match(m.group("zone")):
                 if m.group("zone") != st["zone"]:
                     st["zone_since"] = ts
                 st["zone"] = m.group("zone")

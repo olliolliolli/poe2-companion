@@ -46,8 +46,15 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    async def refresh_latest(self):
+        """Тег свіжого NeverSink з GitHub — у фоні, щоб статус не чекав мережу."""
+        try:
+            return _ok(tag=(await _run(P.filter_latest))["tag"])
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
     async def filter_options(self):
-        return _ok(strictness=P.STRICTNESS, styles=P.STYLES, name=P.FILTER_NAME)
+        return _ok(strictness=P.STRICTNESS, styles=P.STYLES)
 
     async def install_filter(self, strictness, style):
         try:
@@ -106,8 +113,11 @@ class Plugin:
                 return _ok(found=False)
             if not await _run(P.game_running):
                 return _ok(found=True, running=False)
-            lines = await _run(P.tail_lines, loc["client"])
-            return _ok(found=True, running=True, **await _run(P.parse_client, P.session_lines(lines)))
+            lines = await _run(P.tail_lines, P.client_source(loc["client"]))
+            st = await _run(P.parse_client, P.session_lines(lines))
+            st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"])
+            st.pop("whispers", None)
+            return _ok(found=True, running=True, **st)
         except Exception as e:  # noqa: BLE001
             return _err(e)
 

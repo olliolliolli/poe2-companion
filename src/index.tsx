@@ -12,7 +12,7 @@ import {
   useQuickAccessVisible,
 } from "@decky/ui";
 import { callable, definePlugin, toaster } from "@decky/api";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FaSkull } from "react-icons/fa";
 import { FButton } from "./fbutton";
 import { useGamepadScroll } from "./scroll";
@@ -23,7 +23,7 @@ type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
 type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string; link?: string };
 type FilterSt = { name?: string; installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
   game?: { selected: string; loaded: string }; custom?: { name: string; t: number };
-  running?: boolean; active?: boolean; custom_active?: boolean; reload_needed?: boolean };
+  running?: boolean; active?: boolean; custom_active?: boolean; reload_needed?: boolean; switched?: string };
 type Tracked = { link: string; host?: string; name: string; author: string; files: number; days: number; due: boolean; updated: number };
 type Status = { install: string; compat: string; docs: string; client: string; filter: FilterSt; builds: BuildSum[]; tracked?: Tracked[] };
 type Plan = {
@@ -35,12 +35,13 @@ type Plan = {
   passives_total: number;
 };
 type Client = {
-  found: boolean; running?: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
+  found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
 };
 type Prices = { league: string; primary: string; rates: Record<string, number>; t?: number; lines: { id: string; name: string; value: number; change: number | null }[] };
 
 const getStatus = callable<[], Res<Status>>("status");
+const refreshLatest = callable<[], Res<{ tag: string }>>("refresh_latest");
 const filterOptions = callable<[], Res<{ strictness: string[]; styles: string[]; name: string }>>("filter_options");
 const activateFilter = callable<[string], Res<{ selected: string }>>("activate_filter");
 const installFilter = callable<[string, string], Res<{ tag: string; first: boolean; name: string; switch: string }>>("install_filter");
@@ -138,40 +139,6 @@ const getPrices = callable<[string], Res<Prices>>("prices");
 const toast = (title: string, body = "") => toaster.toast({ title, body });
 const err = (r: { ok: false; error: string }) => toast("PoE2 Companion", r.error);
 
-/** Копіювання в CEF Steam. Потрібен документ того вікна, де натиснули (QAM — окреме вікно),
- *  і виклик одразу в обробнику натискання, до будь-якого await. */
-function copyText(text: string, doc: Document = document): boolean {
-  const prev = doc.activeElement as HTMLElement | null;
-  try {
-    const el = doc.createElement("textarea");
-    el.value = text;
-    el.setAttribute("readonly", "");
-    el.style.position = "fixed";
-    el.style.opacity = "0";
-    doc.body.appendChild(el);
-    el.focus();
-    el.select();
-    const ok = doc.execCommand("copy");
-    doc.body.removeChild(el);
-    return ok;
-  } catch {
-    return false;
-  } finally {
-    try {
-      prev?.focus?.({ preventScroll: true });
-    } catch {
-      /* елемента вже немає */
-    }
-  }
-}
-
-const docOf = (e: any): Document => (e?.currentTarget as HTMLElement | undefined)?.ownerDocument ?? (e?.target as HTMLElement | undefined)?.ownerDocument ?? document;
-
-function copy(e: any, text: string, what = "Скопійовано") {
-  const ok = copyText(text, docOf(e));
-  toast(ok ? what : "Не вдалося скопіювати", ok ? `${text} — у грі Enter, Ctrl+V, Enter` : `Введи в чаті вручну: ${text}`);
-}
-
 const openWeb = (url: string) => {
   Navigation.NavigateToExternalWeb(url);
 };
@@ -263,59 +230,89 @@ const STRICT_UA: Record<string, string> = {
   "6-UBER-PLUS-STRICT": "6 · Убер+",
 };
 
-const filterChoice: { strict?: string; style?: string } = {};
+// Вибір строгості / стилю живе поза компонентом (з підпискою): випадний список Steam відкривається
+// в окремому вікні, Decky ховає й заново монтує вміст меню — локальний стан скидався б на «Звичайний»
+const filterChoice = { strict: "", style: "" };
+const choiceSubs = new Set<() => void>();
+const setChoice = (p: Partial<typeof filterChoice>) => {
+  Object.assign(filterChoice, p);
+  choiceSubs.forEach((f) => f());
+};
+function useChoice() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const f = () => force((x) => x + 1);
+    choiceSubs.add(f);
+    return () => {
+      choiceSubs.delete(f);
+    };
+  }, []);
+  return filterChoice;
+}
+
+const nsName = (sx: string, sy: string) =>
+  sy === "DEFAULT" ? `NeverSink's filter 2 - ${sx}` : `NeverSink's filter 2 - ${sx} (${sy.toLowerCase()})`;
+const noExt = (x: string) => x.replace(/\.filter$/i, "");
 
 function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
-  const [opts, setOpts] = useState<{ strictness: string[]; styles: string[]; name: string } | null>(null);
-  // вибір живе поза компонентом: випадний список відкривається в окремому вікні, Decky ховає й
-  // заново монтує вміст меню — локальний стан скидався б на «Звичайний»
-  const [strict, setStrictS] = useState(filterChoice.strict || st.filter.strictness || "1-REGULAR");
-  const [style, setStyleS] = useState(filterChoice.style || st.filter.style || "DEFAULT");
-  const setStrict = (v: string) => {
-    filterChoice.strict = v;
-    setStrictS(v);
-  };
-  const setStyle = (v: string) => {
-    filterChoice.style = v;
-    setStyleS(v);
-  };
+  const [opts, setOpts] = useState<{ strictness: string[]; styles: string[] } | null>(null);
+  const ch = useChoice();
+  const f = st.filter;
+  const strict = ch.strict || f.strictness || "1-REGULAR";
+  const style = ch.style || f.style || "DEFAULT";
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);            // не disabled: вимкнена кнопка скидає фокус геймпада
   useEffect(() => {
     filterOptions().then((r) => r.ok && setOpts(r));
   }, []);
-  // назва фільтра в грі — як на сайті NeverSink (для вибраної строгості / стилю)
-  const nsName = (sx: string, sy: string) =>
-    sy === "DEFAULT" ? `NeverSink's filter 2 - ${sx}` : `NeverSink's filter 2 - ${sx} (${sy.toLowerCase()})`;
-  const name = st.filter.name || nsName(strict, style);
-  const f = st.filter;
-  const install = async () => {
+  const strictOpts = useMemo(
+    () => (opts?.strictness || Object.keys(STRICT_UA)).map((x) => ({ data: x, label: STRICT_UA[x] || x })),
+    [opts],
+  );
+  const styleOpts = useMemo(
+    () => (opts?.styles || ["DEFAULT"]).map((x) => ({ data: x, label: x === "DEFAULT" ? "Стандартний" : x[0] + x.slice(1).toLowerCase() })),
+    [opts],
+  );
+  const chosen = nsName(strict, style);
+  const differs = f.installed && (strict !== f.strictness || style !== f.style);
+  const run = async (fn: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
-    setBusy(false);
-    if (!r.ok) { err(r); return; }
-    const nm = r.name || name;
-    const body = r.switch === "switched"
-      ? `У грі тепер «${nm}» — діятиме з наступного запуску`
-      : r.switch === "pending"
-        ? `Гра зараз використовує попередній фільтр — вибери «${nm}» в Options → Game → Item Filter`
-        : !f.active
-      ? f.running
-        ? `У грі: Options → Game → Item Filter → ${nm}`
-        : `Натисни «Зробити активним у грі» — або вибери «${nm}» в Options → Game → Item Filter`
-      : f.running
-        ? "Гра візьме оновлення після перезапуску або повторного вибору фільтра в Options → Game → Item Filter"
-        : "Гра візьме його при наступному запуску";
-    toast(`«${nm}» ${r.tag} встановлено`, body);
-    reload();
+    try {
+      await fn();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   };
-  const activate = async (which: string) => {
-    setBusy(true);
-    const r = await activateFilter(which).catch((e) => ({ ok: false as const, error: String(e) }));
-    setBusy(false);
-    if (!r.ok) { err(r); return; }
-    toast("Фільтр вибрано в грі", `${which} — діятиме з наступного запуску PoE2`);
-    reload();
-  };
+  const install = () =>
+    run(async () => {
+      if (!st.docs) {
+        toast("PoE2 Companion", "Спершу один раз запусти PoE2 — гра створить свої теки");
+        return;
+      }
+      const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
+      if (!r.ok) { err(r); return; }
+      const nm = r.name || chosen;
+      const body = r.switch === "switched"
+        ? `У грі тепер «${nm}» — діятиме з наступного запуску`
+        : r.switch === "pending"
+          ? `Гра зараз використовує попередній фільтр — вибери «${nm}» в Options → Game → Item Filter (або плагін перемкне сам, коли закриєш гру)`
+          : f.active || !f.installed && !f.game?.selected
+            ? f.running ? "Гра візьме оновлення після перезапуску або повторного вибору фільтра в Options → Game → Item Filter" : "Гра візьме його при наступному запуску"
+            : f.running ? `У грі: Options → Game → Item Filter → ${nm}` : `Натисни «Зробити активним у грі» — або вибери «${nm}» в Options → Game → Item Filter`;
+      toast(`«${nm}» встановлено`, body);
+      reload();
+    });
+  const activate = (which: string) =>
+    run(async () => {
+      const r = await activateFilter(which).catch((e) => ({ ok: false as const, error: String(e) }));
+      if (!r.ok) { err(r); return; }
+      toast("Фільтр вибрано в грі", `«${which}» — діятиме з наступного запуску PoE2`);
+      reload();
+    });
+  const name = f.name || chosen;
   return (
     <>
       <PanelSectionRow>
@@ -323,73 +320,68 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, letterSpacing: "0.8px" }}>Лут-фільтр NeverSink</div>
           {f.installed ? (
             <div>
-              Встановлено «{f.name}» · {f.tag} · {STRICT_UA[f.strictness || ""] || f.strictness}
+              Встановлено «{f.name}» · {f.tag}
               {f.update && <div style={{ color: WARN, marginTop: 4 }}>Є новіша версія {f.latest} — натисни «Оновити»</div>}
             </div>
           ) : (
-            <div style={muted}>Ще не встановлено. Найновіша версія: {f.latest || "—"}</div>
+            <div style={muted}>Ще не встановлено{f.latest ? `. Найновіша версія: ${f.latest}` : ""}</div>
           )}
           {f.reload_needed && (
             <div style={{ color: WARN, marginTop: 6 }}>Оновлено під час гри — гра візьме після перезапуску або повторного вибору в Options → Game → Item Filter</div>
           )}
           {f.game?.selected ? (
             <div style={{ marginTop: 6, color: f.game.loaded === f.game.selected ? GOOD : WARN }}>
-              У грі зараз: {f.game.selected.replace(/\.filter$/, "")}
+              У грі зараз: {noExt(f.game.selected)}
               {f.game.loaded === f.game.selected ? " — завантажено ✓" : " — гра ще не завантажила (перезапусти гру)"}
             </div>
           ) : (
             <div style={{ ...muted, marginTop: 6 }}>У грі фільтр ще не вибрано: Options → Game → Item Filter</div>
           )}
-          {f.custom?.name && <div style={{ ...muted, marginTop: 2 }}>Фільтр під білд: {f.custom.name} — /itemfilter {f.custom.name}</div>}
+          {f.custom?.name && <div style={{ ...muted, marginTop: 2 }}>Фільтр під білд: {f.custom.name}</div>}
         </Card>
       </PanelSectionRow>
       <PanelSectionRow>
         <Field label="Строгість" childrenContainerWidth="max" bottomSeparator="none">
-          <Dropdown
-            selectedOption={strict}
-            rgOptions={(opts?.strictness || Object.keys(STRICT_UA)).map((s) => ({ data: s, label: STRICT_UA[s] || s }))}
-            onChange={(o) => setStrict(o.data)}
-          />
+          <Dropdown selectedOption={strict} rgOptions={strictOpts} onChange={(o) => setChoice({ strict: o.data })} />
         </Field>
       </PanelSectionRow>
       <PanelSectionRow>
         <Field label="Стиль" childrenContainerWidth="max" bottomSeparator="none">
-          <Dropdown
-            selectedOption={style}
-            rgOptions={(opts?.styles || ["DEFAULT"]).map((s) => ({ data: s, label: s === "DEFAULT" ? "Стандартний" : s[0] + s.slice(1).toLowerCase() }))}
-            onChange={(o) => setStyle(o.data)}
-          />
+          <Dropdown selectedOption={style} rgOptions={styleOpts} onChange={(o) => setChoice({ style: o.data })} />
         </Field>
       </PanelSectionRow>
+      {differs && (
+        <PanelSectionRow>
+          <div style={{ color: WARN, fontSize: 12 }}>Вибрано «{chosen}» — натисни «Встановити вибраний»</div>
+        </PanelSectionRow>
+      )}
       <PanelSectionRow>
-        <FButton style={{ ...btn, ...primary }} disabled={busy || !st.docs} onClick={install}>
-          {busy ? "Завантажую…" : f.installed ? (f.update ? "Оновити фільтр" : "Встановити вибраний") : "Встановити фільтр"}
+        <FButton style={{ ...btn, ...primary }} onClick={install}>
+          {busy ? "Завантажую…" : !f.installed ? "Встановити фільтр" : differs ? "Встановити вибраний" : f.update ? "Оновити фільтр" : "Перевстановити"}
         </FButton>
       </PanelSectionRow>
       {f.installed && !f.active && !f.running && (
         <PanelSectionRow>
-          <FButton style={{ ...btn, ...(f.custom_active ? {} : primary) }} disabled={busy} onClick={() => activate(name)}>
-            Зробити {name} активним у грі{f.game?.selected ? ` (зараз: ${f.game.selected.replace(/\.filter$/, "")})` : ""}
+          <FButton style={{ ...btn, ...(f.custom_active ? {} : primary) }} onClick={() => activate(name)}>
+            Зробити «{name}» активним у грі{f.game?.selected ? ` (зараз: ${noExt(f.game.selected)})` : ""}
           </FButton>
         </PanelSectionRow>
       )}
       {f.custom?.name && !f.custom_active && !f.running && (
         <PanelSectionRow>
-          <FButton style={{ ...btn, ...primary }} disabled={busy} onClick={() => activate(f.custom!.name)}>
-            Зробити фільтр під білд ({f.custom.name}) активним
+          <FButton style={{ ...btn, ...primary }} onClick={() => activate(f.custom!.name)}>
+            Зробити фільтр під білд («{f.custom.name}») активним
           </FButton>
         </PanelSectionRow>
       )}
-      {f.installed && (
+      {f.running && !f.active && f.installed && (
         <PanelSectionRow>
-          <FButton style={btn} onClick={(e: any) => copy(e, `/itemfilter ${name}`, "Команду скопійовано")}>
-            Копіювати /itemfilter {name} <span style={muted}>(для чату, потрібна клавіатура)</span>
-          </FButton>
+          <div style={{ ...muted, marginTop: 4 }}>Гра запущена: вибери «{name}» в Options → Game → Item Filter</div>
         </PanelSectionRow>
       )}
       <PanelSectionRow>
         <div style={{ ...muted, marginTop: 6 }}>
-          Строгість: на початку ліги 0–1, на мапах 2–3, далі 4+. Перевизначає лише файл {name}.filter — твої інші фільтри не чіпаються.
+          Строгість: на початку ліги 0–1, на мапах 2–3, далі 4+. Плагін тримає один файл NeverSink — попередній варіант замінюється, гра перемикається на новий.
           {!st.docs && " Спершу один раз запусти PoE2."}
         </div>
       </PanelSectionRow>
@@ -504,9 +496,13 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
       bundleListeners.delete(f);
     };
   }, []);
+  const busyRef = useRef(false);
   const installAll = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     const r = await importBundle(dl.map((d) => d.path)).catch((e) => ({ ok: false as const, error: String(e) }));
+    busyRef.current = false;
     setBusy(false);
     if (!r.ok) { err(r); return; }
     setLast(r);
@@ -528,10 +524,19 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           </FButton>
         </PanelSectionRow>
       ))}
-      {last?.filter && (
+      <NowCard />
+      {last?.filter && !st.filter.custom_active && !st.filter.running && (
         <PanelSectionRow>
-          <FButton style={{ ...btn, ...primary }} onClick={(e: any) => copy(e, last.command, "Команду фільтра скопійовано")}>
-            Фільтр під білд: копіювати {last.command}
+          <FButton
+            style={{ ...btn, ...primary }}
+            onClick={async () => {
+              const r = await activateFilter(last.filter!).catch((e) => ({ ok: false as const, error: String(e) }));
+              if (!r.ok) { err(r); return; }
+              toast("Фільтр під білд вибрано в грі", `«${last.filter}» — діятиме з наступного запуску PoE2`);
+              reload();
+            }}
+          >
+            Увімкнути фільтр під білд у грі: «{last.filter}»
           </FButton>
         </PanelSectionRow>
       )}
@@ -553,7 +558,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
             </Card>
           </PanelSectionRow>
           <PanelSectionRow>
-            <FButton style={{ ...btn, ...primary }} disabled={busy} onClick={installAll}>
+            <FButton style={{ ...btn, ...primary }} onClick={installAll}>
               {busy ? "Встановлюю…" : `Встановити все в гру (${dl.length})`}
             </FButton>
           </PanelSectionRow>
@@ -613,10 +618,12 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
       <PanelSectionRow>
         <FButton
           style={btn}
-          disabled={busy || !url.trim()}
           onClick={async () => {
+            if (busyRef.current || !url.trim()) return;
+            busyRef.current = true;
             setBusy(true);
             const r = await importBuild(url.trim()).catch((e) => ({ ok: false as const, error: String(e) }));
+            busyRef.current = false;
             setBusy(false);
             if (!r.ok) { err(r); return; }
             setUrl("");
@@ -638,9 +645,9 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
 
 // ------------------------------------------------------------------ вкладка «Похід»
 
-/** Штраф досвіду PoE: безпечна різниця рівнів = 3 + рівень/16. */
-function xpHint(char?: number | null, area?: number | null) {
-  if (!char || !area) return null;
+/** Штраф досвіду PoE: безпечна різниця рівнів = 3 + рівень/16 (для PoE2 — орієнтовно). */
+function xpHint(char?: number | null, area?: number | null, town?: boolean) {
+  if (!char || !area || town) return null;
   const safe = 3 + Math.floor(char / 16);
   const d = char - area;
   if (Math.abs(d) <= safe) return { ok: true, text: `Досвід повний (зона ${area}, ти ${char})` };
@@ -649,69 +656,53 @@ function xpHint(char?: number | null, area?: number | null) {
     : { ok: false, text: `Зона на ${-d} рівнів вища — досвід урізано й небезпечно` };
 }
 
-function CampaignTab() {
-  const [c, setC] = useState<Client | null>(null);
+let nowCache: Client | null = null;
+
+/** Лише під час гри й лише поточна сесія (LatestClient.txt). */
+function NowCard() {
+  const [c, setC] = useState<Client | null>(nowCache);
   const visible = useQuickAccessVisible();
   useEffect(() => {
     if (!visible) return;
-    const tick = () => clientState().then((r) => r.ok && setC(r));
+    const tick = () =>
+      clientState()
+        .then((r) => {
+          if (r.ok) {
+            nowCache = r;
+            setC(r);
+          }
+        })
+        .catch(() => undefined);
     tick();
     const t = window.setInterval(tick, 5000);
     return () => window.clearInterval(t);
   }, [visible]);
-  if (!c) return <PanelSectionRow><div style={muted}>Читаю журнал гри…</div></PanelSectionRow>;
-  if (c.found && c.running === false)
-    return (
-      <PanelSectionRow>
-        <div style={muted}>Гра не запущена. Під час гри тут: поточна зона, її рівень, твій рівень і чи не урізано досвід, смерті й шепоти цієї сесії.</div>
-      </PanelSectionRow>
-    );
-  if (!c.found)
-    return (
-      <PanelSectionRow>
-        <div style={muted}>Журнал гри (logs/Client.txt) ще не створено — запусти PoE2.</div>
-      </PanelSectionRow>
-    );
-  const xp = xpHint(c.level, c.area_level);
+  if (!c || !c.found || !c.running) return null;
+  const xp = xpHint(c.level, c.area_level, c.town);
   return (
     <>
       <PanelSectionRow>
+        <H top={10}>Зараз у грі</H>
+      </PanelSectionRow>
+      <PanelSectionRow>
         <Card>
-          <div style={{ fontFamily: SERIF, fontWeight: 700, fontSize: 15, color: GOLD }}>{c.zone || "Зона невідома"}</div>
-          <div>
-            {c.area_level ? `Рівень зони ${c.area_level}` : ""}
-            {c.char ? ` · ${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? `, рівень ${c.level}` : ""}` : ""}
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>
+            {c.char ? `${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? `, рівень ${c.level}` : ""}` : "Персонаж ще невідомий (з'явиться після першого рівня в цій сесії)"}
           </div>
-          {xp && <div style={{ color: xp.ok ? GOOD : WARN, marginTop: 4 }}>{xp.text}</div>}
-          <div style={{ ...muted, marginTop: 4 }}>Смертей за останній час у журналі: {c.deaths ?? 0}</div>
-        </Card>
-      </PanelSectionRow>
-      {(c.whispers?.length ?? 0) > 0 && (
-        <PanelSectionRow>
-          <H top={8}>Шепоти</H>
-        </PanelSectionRow>
-      )}
-      {c.whispers?.slice().reverse().map((w, i) => (
-        <PanelSectionRow key={i}>
-          <FButton style={{ ...btn, textAlign: "left" }} onClick={(e: any) => copy(e, `@${w.who} `, "Відповідь скопійовано")}>
-            <div style={{ fontWeight: 600 }}>
-              {w.who} <span style={muted}>{w.t?.slice(11, 16)}</span>
+          {c.zone && (
+            <div>
+              {c.zone}
+              {c.area_level && !c.town ? ` · рівень зони ${c.area_level}` : ""}
             </div>
-            <div style={{ ...muted, whiteSpace: "normal" }}>{w.msg}</div>
-          </FButton>
-        </PanelSectionRow>
-      ))}
-      <PanelSectionRow>
-        <Focusable style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-          {[["/hideout", "Схованка"], ["/exit", "До вибору героя"]].map(([cmd, label]) => (
-            <FButton key={cmd} style={{ ...dark, flex: "1 1 45%", minWidth: 0, padding: "6px" }} onClick={(e: any) => copy(e, cmd)}>
-              {label}
-            </FButton>
-          ))}
-        </Focusable>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <div style={{ ...muted, marginTop: 6 }}>Кнопки лише копіюють команду — вставляєш у чат сам. Плагін нічого не робить у грі.</div>
+          )}
+          {xp && <div style={{ color: xp.ok ? GOOD : WARN, marginTop: 4 }}>{xp.text}</div>}
+          {c.stage && (
+            <div style={{ marginTop: 4 }}>
+              Етап білда для твого рівня: <b>{c.stage.name}</b>
+            </div>
+          )}
+          {(c.deaths ?? 0) > 0 && <div style={{ ...muted, marginTop: 4 }}>Смертей за сесію: {c.deaths}</div>}
+        </Card>
       </PanelSectionRow>
     </>
   );
@@ -806,7 +797,6 @@ function PricesTab() {
 const TABS: [string, string][] = [
   ["filter", "Фільтр"],
   ["builds", "Білди"],
-  ["campaign", "Похід"],
   ["prices", "Ціни"],
 ];
 let lastTab = "filter";
@@ -820,10 +810,30 @@ function Content() {
   const visible = useQuickAccessVisible();
   const reload = () =>
     getStatus()
-      .then((r) => (r.ok ? (setSt(r), setError("")) : setError(r.error)))
+      .then((r) => {
+        if (!r.ok) {
+          setError(r.error);
+          return;
+        }
+        setSt(r);
+        setError("");
+        if (r.filter.switched && r.filter.switched !== "pending")
+          toast("Фільтр у грі перемкнено", `Тепер «${r.filter.switched}» — як на сайті NeverSink`);
+        else if (r.filter.switched === "pending") toast("Фільтр у грі перемкнено", `Тепер «${r.filter.name}»`);
+      })
       .catch((e) => setError(String(e)));
   useEffect(() => {
-    if (visible) reload();
+    if (!visible) return;
+    reload();
+    // свіжий тег NeverSink — окремо, щоб меню не чекало мережу
+    refreshLatest()
+      .then((r) => {
+        if (r.ok && r.tag !== latestSeen) {
+          latestSeen = r.tag;
+          reload();
+        }
+      })
+      .catch(() => undefined);
   }, [visible]);
   useGamepadScroll(rootRef, !!st, () => {
     const btns = tabsRef.current?.querySelectorAll<HTMLElement>("button, [tabindex]");
@@ -876,7 +886,6 @@ function Content() {
         )}
         {st && tab === "filter" && <FilterTab st={st} reload={reload} />}
         {st && tab === "builds" && <BuildsTab st={st} reload={reload} />}
-        {tab === "campaign" && <CampaignTab />}
         {tab === "prices" && <PricesTab />}
         <PanelSectionRow>
           <div style={{ ...muted, fontSize: 10, marginTop: 12, opacity: 0.7 }}>
@@ -888,7 +897,28 @@ function Content() {
   );
 }
 
-export default definePlugin(() => ({
+let stageTimer = 0;
+let latestSeen = "";
+let lastStage = "";
+
+function stageWatch() {
+  clientState()
+    .then((r) => {
+      if (!r.ok || !r.running) {
+        lastStage = "";
+        return;
+      }
+      const n = r.stage?.name || "";
+      if (n && lastStage && n !== lastStage)
+        toast(`Рівень ${r.level}: новий етап білда`, `Дерево пасивок → Build Planner → «${n}»`);
+      if (n) lastStage = n;
+    })
+    .catch(() => undefined);
+}
+
+export default definePlugin(() => {
+  if (!stageTimer) stageTimer = window.setInterval(stageWatch, 15000);
+  return {
   name: "PoE2 Companion",
   titleView: (
     <div className={staticClasses.Title} style={{ display: "flex", alignItems: "center", gap: "10px", paddingTop: 0 }}>
@@ -915,5 +945,8 @@ export default definePlugin(() => ({
   onDismount() {
     window.clearInterval(watchTimer);
     watchTimer = 0;
+    window.clearInterval(stageTimer);
+    stageTimer = 0;
   },
-}));
+};
+});
