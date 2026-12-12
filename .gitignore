@@ -3,3 +3,10 @@ dist/
 out/
 *.zip
 __pycache__/
+# збирає tools/fetch_pob.sh (CI): PoB2 і модель tesseract у git не комітимо
+bin/pob/src/
+bin/pob/runtime/
+bin/pob/LICENSE.md
+bin/pob/VERSION
+bin/pob/passives.lua
+bin/tessdata/*.traineddata
