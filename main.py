@@ -5,8 +5,10 @@
 лише файли, які гра офіційно читає, і текст у буфер обміну за натисканням.
 """
 import asyncio
+import json
 import os
 import sys
+import time
 
 import decky
 
@@ -15,6 +17,7 @@ _PM = os.path.join(getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.ab
 if os.path.isdir(_PM) and _PM not in sys.path:
     sys.path.insert(0, _PM)
 import poe2c as P  # noqa: E402
+import items as IT  # noqa: E402
 
 P.set_home(decky.DECKY_USER_HOME)
 
@@ -126,8 +129,120 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    # ---------------- порівняння предметів (Ctrl+C у грі → сторож буфера → вердикт поверх гри)
+
+    def _item_settings(self):
+        return P.load_json(os.path.join(P.DATA, "items.json"), {}) or {}
+
+    async def item_settings(self):
+        st = self._item_settings()
+        st["last"] = getattr(self, "last_item", None)
+        st["watching"] = bool(getattr(self, "clip", None))
+        st["seen_items"] = getattr(self, "seen_items", 0)
+        return _ok(**st)
+
+    async def set_item_compare(self, on):
+        st = self._item_settings()
+        st["enabled"] = bool(on)
+        P.save_json(os.path.join(P.DATA, "items.json"), st)
+        return _ok(enabled=st["enabled"])
+
+    async def l4_backup(self, data=None):
+        """Резервна копія прив'язки L4 до нашої зміни (для «Прибрати»)."""
+        st = self._item_settings()
+        if data is not None:
+            if not st.get("l4_backup"):
+                st["l4_backup"] = data
+            P.save_json(os.path.join(P.DATA, "items.json"), st)
+        return _ok(backup=st.get("l4_backup"))
+
+    async def l4_set_state(self, bound):
+        st = self._item_settings()
+        st["l4"] = bool(bound)
+        if bound:
+            st["enabled"] = True
+        else:
+            st.pop("l4_backup", None)
+        P.save_json(os.path.join(P.DATA, "items.json"), st)
+        return _ok()
+
+    def _active_build(self, char):
+        """Білд для порівняння: етап під рівень (свого класу), інакше найсвіжіший білд цього класу."""
+        docs = P.locate()["docs"]
+        stage = P.stage_for(char.get("level"), docs, char.get("cls"))
+        files = [stage["file"]] if stage else []
+        if not files:
+            for b in P.list_builds(docs):
+                base = (b.get("base") or "").lower()
+                if not char.get("cls") or not base or base == str(char.get("cls")).lower():
+                    files.append(b["file"])
+                    break
+        if not files:
+            return None, ""
+        try:
+            data = P.load_json(os.path.join(P.builds_dir(docs), files[0]), None)
+        except Exception:  # noqa: BLE001
+            data = None
+        return (data if isinstance(data, dict) else None), files[0]
+
+    def _on_item(self, text):
+        self.seen_items = getattr(self, "seen_items", 0) + 1
+        loc = P.locate()
+        char = {}
+        if loc["client"]:
+            char = P.parse_client(P.session_lines(P.tail_lines(P.client_source(loc["client"]), 256 << 10)))
+        item = IT.parse_item(text)
+        build, bfile = self._active_build(char)
+        res = IT.evaluate(item, build, char.get("level"))
+        res["build"] = os.path.splitext(bfile)[0] if bfile else ""
+        res["t"] = int(time.time())
+        self.last_item = res
+        return res
+
+    async def _clip_loop(self):
+        script = os.path.join(os.path.dirname(P.__file__), "clipwatch.py")
+        while True:
+            try:
+                want = self._item_settings().get("enabled") and await _run(P.game_running)
+                proc = getattr(self, "clip", None)
+                if want and proc is None:
+                    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
+                    self.clip = await asyncio.create_subprocess_exec(
+                        "/usr/bin/python3", "-I", script, ":0", stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.DEVNULL, env=env)
+                    asyncio.get_event_loop().create_task(self._clip_read(self.clip))
+                elif not want and proc is not None:
+                    proc.terminate()
+                    self.clip = None
+            except Exception as e:  # noqa: BLE001
+                decky.logger.warning(f"сторож буфера: {e!r}")
+            await asyncio.sleep(5)
+
+    async def _clip_read(self, proc):
+        try:
+            while True:
+                line = await proc.stdout.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if "item" in msg:
+                    res = await _run(self._on_item, msg["item"])
+                    await decky.emit("p2c_item", res)
+                elif msg.get("error"):
+                    decky.logger.warning(f"сторож буфера: {msg['error']}")
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"сторож буфера (читання): {e!r}")
+        finally:
+            if getattr(self, "clip", None) is proc:
+                self.clip = None                 # впав — цикл перезапустить
+
     async def _main(self):
         decky.logger.info("PoE2 Companion запущено")
+        self.clip = None
+        self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
         try:
             r = await _run(P.migrate_filter_name)
             if r and r not in ("later", "renamed"):
@@ -136,7 +251,15 @@ class Plugin:
             decky.logger.warning(f"міграція назви фільтра: {e!r}")
 
     async def _unload(self):
-        pass
+        t = getattr(self, "clip_task", None)
+        if t:
+            t.cancel()
+        proc = getattr(self, "clip", None)
+        if proc is not None:
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                pass
 
     async def _uninstall(self):
         # Decky кличе це й при ОНОВЛЕННІ плагіна — налаштування (який фільтр, білди з сайтів) не чіпаємо

@@ -11,7 +11,7 @@ import {
   staticClasses,
   useQuickAccessVisible,
 } from "@decky/ui";
-import { callable, definePlugin, toaster } from "@decky/api";
+import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FaSkull } from "react-icons/fa";
 import { FButton } from "./fbutton";
@@ -888,11 +888,185 @@ function PricesTab() {
   );
 }
 
+// ------------------------------------------------------------------ вкладка «Предмети»
+
+type ItemRes = { verdict: "good" | "ok" | "no" | "gem" | "unknown"; title: string; lines: string[]; slot?: string; build?: string; t?: number };
+type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; watching?: boolean; seen_items?: number };
+const itemSettings = callable<[], Res<ItemSt>>("item_settings");
+const setItemCompare = callable<[boolean], Res<{ enabled: boolean }>>("set_item_compare");
+const l4Backup = callable<[unknown], Res<{ backup: any }>>("l4_backup");
+const l4GetBackup = callable<[], Res<{ backup: any }>>("l4_backup");
+const l4SetState = callable<[boolean], Res<{}>>("l4_set_state");
+
+const VERDICT: Record<string, string> = { good: "✅ Варто взяти", ok: "🟡 Можливо", no: "❌ Не для білда", gem: "💎 Гем з білда", unknown: "❔ Не впізнав" };
+
+// ---- прив'язка L4 → Ctrl+C через редактор розкладок Steam (той самий, що в «Налаштування контролера»)
+const POE2 = 2694490, SRC_SW = 5, IN_L4 = 55, T_KEY = 1, K_LCTRL = 103, K_C = 6;
+const CCS = () => (window as any).controllerConfiguratorStore;
+
+async function openL4() {
+  const s = CCS();
+  if (!s) throw new Error("редактор розкладок Steam недоступний (оновлення Steam?)");
+  const c = (s.m_controllerList || []).find((x: any) => x.eControllerType === 102) ?? (s.m_controllerList || [])[0];
+  if (!c) throw new Error("вбудований контролер не знайдено");
+  s.EnsureEditingConfiguration(POE2, c.nControllerIndex);
+  await s.m_updatingEditingConfigurationPromise;
+  const cfg = s.EditingConfiguration;
+  if (s.EditingConfigurationAppId !== POE2 || !cfg) throw new Error("Steam не відкрив розкладку PoE2");
+  const set = cfg.sets?.[0];
+  const group = set?.source_bindings?.find((b: any) => b.key === SRC_SW)?.active_group;
+  const inp = group?.inputs?.find((i: any) => i.key === IN_L4);
+  if (!set || !group || group.mode !== 16 || !inp) throw new Error("L4 не знайдено в розкладці PoE2");
+  return { idx: c.nControllerIndex, cfg, set, group, inp };
+}
+
+async function setL4(ctx: any, bindingIndex: number, nb?: any) {
+  const s = CCS();
+  const m: any = {
+    action_set_key: ctx.set.key, source_binding_key: SRC_SW, input_key: IN_L4, activator_index: 0,
+    binding_index: bindingIndex, modeid: ctx.group.modeid, mode_shift: !!ctx.group.mode_shift, source_mode: ctx.group.mode,
+  };
+  if (nb) m.new_binding = nb;
+  s.SetControllerInputBinding(POE2, m);
+  await s.m_updatingEditingConfigurationPromise;
+  s.SaveEditingConfiguration(POE2);
+  await s.m_updatingEditingConfigurationPromise;
+}
+
+const keysOf = (inp: any) => (inp?.activators?.[0]?.bindings ?? []).map((b: any) => b?.keyboard_key?.key ?? (b?.type === T_KEY ? -1 : `t${b?.type}`));
+const isOurs = (inp: any) => inp?.activators?.length === 1 && JSON.stringify(keysOf(inp)) === JSON.stringify([K_LCTRL, K_C]);
+
+async function bindL4(): Promise<string> {
+  let ctx = await openL4();
+  if (isOurs(ctx.inp)) return "already";
+  const acts = ctx.inp.activators ?? [];
+  if (ctx.cfg.sets.length !== 1 || acts.length !== 1 || acts[0].activation !== 1 || (acts[0].bindings ?? []).length !== 1)
+    throw new Error("L4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: L4 → Left Control + C");
+  await l4Backup({ activators: acts, url: ctx.cfg.url ?? "" });
+  await setL4(ctx, 0, { type: T_KEY, keyboard_key: { key: K_LCTRL } });
+  ctx = await openL4();
+  await setL4(ctx, ctx.inp.activators[0].bindings.length, { type: T_KEY, keyboard_key: { key: K_C } });
+  ctx = await openL4();
+  if (!isOurs(ctx.inp)) throw new Error("Steam не зберіг прив'язку — спробуй ще раз або вручну");
+  await l4SetState(true);
+  return "done";
+}
+
+async function unbindL4(): Promise<string> {
+  const ctx = await openL4();
+  if (!isOurs(ctx.inp)) {
+    await l4SetState(false);
+    return "changed";                         // гравець змінив L4 сам — не чіпаємо
+  }
+  const b = await l4GetBackup();
+  const orig = b.ok ? b.backup?.activators?.[0]?.bindings?.[0] : null;
+  await setL4(ctx, 1);                        // прибрати C
+  const ctx2 = await openL4();
+  if (orig) await setL4(ctx2, 0, orig);       // повернути, що було (зазвичай кнопка X)
+  await l4SetState(false);
+  return "done";
+}
+
+function ItemsTab() {
+  const [st, setSt] = useState<ItemSt | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const visible = useQuickAccessVisible();
+  const load = () => itemSettings().then((r) => r.ok && setSt(r)).catch(() => undefined);
+  useEffect(() => {
+    if (!visible) return;
+    load();
+    const t = window.setInterval(load, 4000);
+    return () => window.clearInterval(t);
+  }, [visible]);
+  const run = async (fn: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast("PoE2 Companion", String((e as any)?.message ?? e));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+      load();
+    }
+  };
+  const last = st?.last;
+  return (
+    <>
+      <PanelSectionRow>
+        <Card>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Порівняння предметів з білдом</div>
+          <div style={{ marginTop: 4 }}>
+            У грі наведи на предмет і натисни <b>L4</b> — поверх гри з'явиться оцінка: чи радить його автор білда, база, бажані моди, рівень.
+          </div>
+          <div style={{ ...muted, marginTop: 4 }}>
+            L4: {st?.l4 ? "прив'язано до Ctrl+C ✓" : "ще не прив'язано"} · порівняння {st?.enabled ? "увімкнено" : "вимкнено"}
+            {st?.watching ? " · стежу за буфером" : ""}
+          </div>
+        </Card>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton
+          style={{ ...btn, ...(st?.l4 ? {} : primary) }}
+          onClick={() =>
+            run(async () => {
+              if (st?.l4) {
+                const r = await unbindL4();
+                toast("L4 повернуто", r === "changed" ? "Прив'язку ти змінив сам — її не чіпав" : "Кнопка знову робить те, що й раніше");
+              } else {
+                const r = await bindL4();
+                toast("L4 прив'язано до Ctrl+C", r === "already" ? "Уже було налаштовано" : "У грі наведи на предмет і натисни L4");
+              }
+            })
+          }
+        >
+          {busy ? "Налаштовую…" : st?.l4 ? "Прибрати прив'язку L4" : "Налаштувати L4 для порівняння"}
+        </FButton>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton style={btn} onClick={() => run(async () => { await setItemCompare(!st?.enabled); })}>
+          {st?.enabled ? "Вимкнути порівняння" : "Увімкнути порівняння"}
+        </FButton>
+      </PanelSectionRow>
+      {last ? (
+        <>
+          <PanelSectionRow>
+            <H top={10}>Останній предмет</H>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Card>
+              <div style={{ fontWeight: 700 }}>
+                {VERDICT[last.verdict] ?? last.verdict}: {last.title}
+              </div>
+              {last.lines.map((x, i) => (
+                <div key={i} style={{ marginTop: 2 }}>
+                  {x}
+                </div>
+              ))}
+              {last.build && <div style={{ ...muted, marginTop: 4 }}>Порівняно з: {last.build}</div>}
+            </Card>
+          </PanelSectionRow>
+        </>
+      ) : (
+        <PanelSectionRow>
+          <div style={{ ...muted, marginTop: 6 }}>
+            Ще жодного предмета. Якщо після L4 нічого не з'являється — гра в режимі геймпада може не копіювати предмет; напиши, перевіримо.
+          </div>
+        </PanelSectionRow>
+      )}
+    </>
+  );
+}
+
 // ------------------------------------------------------------------ панель
 
 const TABS: [string, string][] = [
   ["filter", "Фільтр"],
   ["builds", "Білди"],
+  ["items", "Предмети"],
   ["prices", "Ціни"],
 ];
 let lastTab = "filter";
@@ -983,6 +1157,7 @@ function Content() {
         )}
         {st && tab === "filter" && <FilterTab st={st} reload={reload} />}
         {st && tab === "builds" && <BuildsTab st={st} reload={reload} />}
+        {tab === "items" && <ItemsTab />}
         {tab === "prices" && <PricesTab />}
         <PanelSectionRow>
           <div style={{ ...muted, fontSize: 10, marginTop: 12, opacity: 0.7 }}>
@@ -1018,8 +1193,12 @@ function stageWatch() {
     .catch(() => undefined);
 }
 
+const onItem = (r: ItemRes) =>
+  toaster.toast({ title: `${VERDICT[r.verdict] ?? ""}: ${r.title}`, body: r.lines.slice(0, 3).join(" · "), duration: 7000 });
+
 export default definePlugin(() => {
   if (!stageTimer) stageTimer = window.setInterval(stageWatch, 15000);
+  addEventListener<[ItemRes]>("p2c_item", onItem);
   return {
   name: "PoE2 Companion",
   titleView: (
@@ -1049,6 +1228,7 @@ export default definePlugin(() => {
     watchTimer = 0;
     window.clearInterval(stageTimer);
     stageTimer = 0;
+    removeEventListener("p2c_item", onItem);
   },
 };
 });
