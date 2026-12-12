@@ -74,22 +74,29 @@ def parse_item(text):
             continue
         if any(ln.startswith(("Note:", "\"")) for ln in lines):
             continue
-        tier = None
+        tier, hkind = None, None
         for ln in lines:
             h = ADV_HDR.match(ln)
             if h:
                 tier = int(h.group("tier")) if h.group("tier") else None
-                continue                          # заголовок моду — тир запам'ятовуємо для наступного рядка
+                w = (h.group("kind") or "").split()[0].lower() if h.group("kind") else ""
+                hkind = w if w in ("implicit", "rune", "enchant", "desecrated", "fractured", "crafted") else "explicit"
+                continue                          # заголовок моду — тир і тип для наступних рядків
             if ln.startswith("{"):
-                tier = None
+                tier, hkind = None, None
                 continue
             ln = RANGE.sub(r"\1", ln).replace(" — Unscalable Value", "")
+            tag = TAGS.search(ln)
+            clean = TAGS.sub("", ln)
             if tier is not None:
-                it.setdefault("tiers", {})[TAGS.sub("", ln)] = tier
+                it.setdefault("tiers", {})[clean] = tier
             if re.match(r"^[A-Z][A-Za-z ]+: ", ln) and not ln.startswith("Grants Skill:"):
                 continue                         # властивість (Physical Damage: …), не мод
             if len(ln) < 120 and not ln.startswith("Place into") and not ln.startswith("Right click"):
-                it["mods"].append(TAGS.sub("", ln))
+                it["mods"].append(clean)
+                kind = tag.group(1).lower() if tag else hkind
+                if kind:
+                    it.setdefault("kinds", {})[clean] = kind
     return it
 
 

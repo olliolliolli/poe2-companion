@@ -891,7 +891,9 @@ function PricesTab() {
 // ------------------------------------------------------------------ вкладка «Предмети»
 
 type ItemRes = { verdict: "good" | "ok" | "no" | "gem" | "unknown"; title: string; lines: string[]; slot?: string; build?: string; t?: number };
-type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; watching?: boolean; seen_items?: number };
+type PriceRes = { ok: boolean; title?: string; text: string; detail?: string; url?: string; total?: number; source?: string; wait?: number };
+type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
+const setPriceCheck = callable<[boolean], Res<{ price: boolean }>>("set_price_check");
 const itemSettings = callable<[], Res<ItemSt>>("item_settings");
 const setItemCompare = callable<[boolean], Res<{ enabled: boolean }>>("set_item_compare");
 const l4Backup = callable<[unknown], Res<{ backup: any }>>("l4_backup");
@@ -1034,9 +1036,9 @@ function ItemsTab() {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Порівняння предметів з білдом · експеримент</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Оцінка предметів: білд і ціна · експеримент</div>
           <div style={{ marginTop: 4 }}>
-            У грі наведи на предмет і натисни <b>L4</b> — поверх гри з'явиться оцінка: чи радить його автор білда, база, бажані моди, рівень.
+            У грі наведи на предмет і натисни <b>L4</b> — поверх гри з'являться дві підказки: чи радить його автор білда (база, моди, рівень) і приблизна ціна (рідкісні — схожі на ринку pathofexile.com, унікальні й валюта — poe.ninja).
             Це порівняння з порадами автора білда, а не точний розрахунок, як у Path of Building. Якщо після L4 гра перемикається на мишу й назад — напиши, це перевіряємо.
           </div>
           <div style={{ ...muted, marginTop: 4 }}>
@@ -1068,6 +1070,36 @@ function ItemsTab() {
           {st?.enabled ? "Вимкнути порівняння" : "Увімкнути порівняння"}
         </FButton>
       </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton style={btn} onClick={() => run(async () => { await setPriceCheck(!(st?.price ?? true)); })}>
+          {st?.price ?? true ? "Ціну показувати: так" : "Ціну показувати: ні"}
+        </FButton>
+      </PanelSectionRow>
+      {st?.last_price && (
+        <>
+          <PanelSectionRow>
+            <H top={10}>Ціна останнього предмета</H>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Card>
+              <div style={{ fontWeight: 700 }}>
+                💰 {st.last_price.title}: {st.last_price.text}
+              </div>
+              {st.last_price.detail && <div style={muted}>{st.last_price.detail}</div>}
+              <div style={{ ...muted, marginTop: 4 }}>
+                {st.last_price.source === "poe.ninja" ? "Джерело: poe.ninja" : "Джерело: ринок pathofexile.com — ціни виставлених схожих предметів, це орієнтир"}
+              </div>
+            </Card>
+          </PanelSectionRow>
+          {st.last_price.url && (
+            <PanelSectionRow>
+              <FButton style={btn} onClick={() => Navigation.NavigateToExternalWeb(st.last_price!.url!)}>
+                Відкрити схожі на ринку
+              </FButton>
+            </PanelSectionRow>
+          )}
+        </>
+      )}
       {last ? (
         <>
           <PanelSectionRow>
@@ -1232,10 +1264,13 @@ function stageWatch() {
 
 const onItem = (r: ItemRes) =>
   toaster.toast({ title: `${VERDICT[r.verdict] ?? ""}: ${r.title}`, body: r.lines.slice(0, 3).join(" · "), duration: 7000 });
+const onPrice = (r: PriceRes) =>
+  toaster.toast({ title: `💰 ${r.title ?? ""}: ${r.text}`, body: r.detail ?? (r.ok ? "" : "Ціну не визначено"), duration: 7000 });
 
 export default definePlugin(() => {
   if (!stageTimer) stageTimer = window.setInterval(stageWatch, 15000);
   addEventListener<[ItemRes]>("p2c_item", onItem);
+  addEventListener<[PriceRes]>("p2c_price", onPrice);
   return {
   name: "PoE2 Companion",
   titleView: (
@@ -1266,6 +1301,7 @@ export default definePlugin(() => {
     window.clearInterval(stageTimer);
     stageTimer = 0;
     removeEventListener("p2c_item", onItem);
+    removeEventListener("p2c_price", onPrice);
   },
 };
 });
