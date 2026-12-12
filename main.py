@@ -265,8 +265,13 @@ class Plugin:
                             view = ("", [])              # сховати, але процес не чіпати
                     tick += 1
                     title, lines = view
-                    msg = {"title": title, "lines": lines, "show": bool(title or lines) and focus == int(P.APPID),
-                           "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0)}
+                    note = getattr(self, "ovl_note", None)
+                    if note and note.get("until", 0) < time.time():
+                        note = self.ovl_note = None
+                    msg = {"title": title, "lines": lines,
+                           "show": bool(title or lines or note) and focus == int(P.APPID),
+                           "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0),
+                           "note": {k: v for k, v in note.items() if k != "until"} if note else None}
                     if self.ovl is not None and msg != getattr(self, "ovl_last", None):
                         self.ovl.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
                         await self.ovl.stdin.drain()
@@ -371,7 +376,11 @@ class Plugin:
                 try:
                     pr = await _run(self._on_price, text)
                     if not pr.get("quiet"):
-                        await decky.emit("p2c_price", pr)
+                        if pr.get("ok") and await self._note({"title": pr.get("title") or "", "big": pr.get("text") or "",
+                                                              "lines": [pr["detail"]] if pr.get("detail") else []}):
+                            pass                                       # ціна — у грі під рукою, картка оверлею
+                        else:
+                            await decky.emit("p2c_price", pr)
                 except Exception as e:  # noqa: BLE001
                     decky.logger.warning(f"ціна предмета: {e!r}")
         finally:
@@ -411,6 +420,18 @@ class Plugin:
         self.last_item = res
         return res
 
+    async def _note(self, note, secs=8):
+        """Картка L4 в оверлеї гри (як ціни в Overwolf). False — оверлей вимкнений/не працює: тоді тост."""
+        cfg = await _run(self._ovl_settings)
+        proc = getattr(self, "ovl", None)
+        if not cfg.get("enabled") or proc is None or proc.returncode is not None:
+            return False
+        self.ovl_note = dict(note, until=time.time() + secs)
+        ev = getattr(self, "ovl_wake", None)
+        if ev:
+            ev.set()
+        return True
+
     async def _clip_loop(self):
         script = os.path.join(os.path.dirname(P.__file__), "clipwatch.py")
         self.clip_fails = 0
@@ -446,7 +467,8 @@ class Plugin:
                 if "item" in msg:
                     try:
                         res = await _run(self._on_item, msg["item"])
-                        if res:
+                        if res and not await self._note({"title": res.get("title") or "", "verdict": res.get("verdict"),
+                                                         "lines": list(res.get("lines") or [])[:3]}):
                             await decky.emit("p2c_item", res)
                     except Exception as e:  # noqa: BLE001
                         decky.logger.warning(f"оцінка предмета: {e!r}")

@@ -202,7 +202,7 @@ const EN: Record<string, string> = {
   "Предмети": "Items",
   "Ціни": "Prices",
   "Ціна предметів і вейстоуни": "Item prices and waystones",
-  "— плагін покаже приблизну ціну (рідкісні — схожі на ринку pathofexile.com, унікальні й валюта — poe.ninja), а для вейстоуна — небезпечні моди під твій білд.": "— the plugin shows an approximate price (rares — similar listings on pathofexile.com, uniques and currency — poe.ninja), and for a waystone — the mods dangerous for your build.",
+  "— унизу екрана в грі з'явиться картка з приблизною ціною (рідкісні — схожі на ринку pathofexile.com, унікальні й валюта — poe.ninja), а для вейстоуна — небезпечні моди під твій білд.": "— a card with an approximate price appears at the bottom of the screen in game (rares — similar listings on pathofexile.com, uniques and currency — poe.ninja), and for a waystone — the mods dangerous for your build.",
   "L4: {s}": "L4: {s}",
   "Налаштувати L4": "Set up L4",
   "Оцінка на L4": "Check on L4",
