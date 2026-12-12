@@ -111,9 +111,9 @@ class Plugin:
             return _err(e)
 
     def _now_state(self):
-        """Стан гри для картки «Зараз у грі» і панелі поверх гри (кеш 2 с — обидва питають часто)."""
+        """Стан гри для картки «Зараз у грі» і панелі поверх гри (кеш 3.5 с — обидва питають часто)."""
         c = getattr(self, "now_c", None)
-        if c and time.time() - c[0] < 2:
+        if c and time.time() - c[0] < 3.5:
             return c[1]
         loc = P.locate()
         if not loc["client"]:
@@ -167,7 +167,10 @@ class Plugin:
         else:
             return _err("невідоме налаштування")
         P.save_json(os.path.join(P.DATA, "overlay.json"), st)
-        self.ovl_last = None                      # перемалювати одразу
+        self.ovl_last = None
+        ev = getattr(self, "ovl_wake", None)
+        if ev:
+            ev.set()                              # перемалювати одразу
         return _ok(**st)
 
     @staticmethod
@@ -194,52 +197,83 @@ class Plugin:
         m = re.search(r"=\s*(\d+)", self._x0(["xprop", "-root", "GAMESCOPE_FOCUSED_APP"]))
         return int(m.group(1)) if m else None
 
+    def _ovl_stop(self):
+        proc, self.ovl = getattr(self, "ovl", None), None
+        if proc is None or proc.returncode is not None:
+            return
+        try:
+            proc.stdin.close()                           # overlay.py на EOF виходить сам
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            proc.terminate()
+        except ProcessLookupError:
+            pass
+
+    async def _ovl_start(self, script):
+        """Запуск з паузою між падіннями: якщо процес вмирає одразу (нема gi чи :0) — не крутимо по колу."""
+        if time.time() < getattr(self, "ovl_retry_at", 0):
+            return
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
+        env["DISPLAY"] = ":0"
+        log_dir = getattr(decky, "DECKY_PLUGIN_LOG_DIR", None) or P.DATA
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "overlay.err"), "ab") as err:
+            self.ovl = await asyncio.create_subprocess_exec(
+                "/usr/bin/python3", "-I", script, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.DEVNULL, stderr=err, env=env)
+        self.ovl_t0 = time.time()
+        self.ovl_last = None
+
+    def _ovl_died(self):
+        quick = time.time() - getattr(self, "ovl_t0", 0) < 10
+        self.ovl_fails = getattr(self, "ovl_fails", 0) + 1 if quick else 0
+        self.ovl_retry_at = time.time() + min(60, 3 * 2 ** self.ovl_fails)
+        self.ovl = None
+
     async def _ovl_loop(self):
         script = os.path.join(os.path.dirname(P.__file__), "overlay.py")
+        self.ovl_wake = asyncio.Event()
+        view, tick = ("", []), 0
         while True:
             try:
                 cfg = await _run(self._ovl_settings)
-                running = cfg.get("enabled") and await _run(P.game_running)
+                focus = await _run(self._focused_app)    # нема атомів gamescope → не Game Mode, панель не потрібна
+                running = bool(cfg.get("enabled")) and focus is not None and await _run(P.game_running)
                 proc = getattr(self, "ovl", None)
                 if proc is not None and proc.returncode is not None:
-                    self.ovl = proc = None                       # впав — перезапустимо
-                if running and proc is None:
-                    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
-                    env["DISPLAY"] = ":0"
-                    self.ovl = await asyncio.create_subprocess_exec(
-                        "/usr/bin/python3", "-I", script, stdin=asyncio.subprocess.PIPE,
-                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, env=env)
-                    self.ovl_last = None
-                elif not running and proc is not None:
-                    try:
-                        proc.stdin.close()
-                    except Exception:  # noqa: BLE001
-                        pass
-                    try:
-                        proc.terminate()
-                    except ProcessLookupError:
-                        pass
-                    self.ovl = None
-                if running and self.ovl is not None:
-                    st = await _run(self._now_state)
-                    title, lines = P.overlay_view(st)
-                    focus = await _run(self._focused_app)
-                    show = bool(title or lines) and (focus is None or focus == int(P.APPID))
-                    msg = {"title": title, "lines": lines, "show": show, "pos": cfg.get("pos", "left"),
-                           "scale": float(cfg.get("scale") or 1.0), "top": bool(cfg.get("top"))}
-                    if msg != getattr(self, "ovl_last", None):
+                    self._ovl_died()
+                if not running:
+                    self._ovl_stop()
+                    view, tick = ("", []), 0
+                else:
+                    if getattr(self, "ovl", None) is None:
+                        await self._ovl_start(script)
+                    if tick % 3 == 0:                    # стан гри — раз на 3 с, фокус — щосекунди
+                        try:
+                            view = P.overlay_view(await _run(self._now_state))
+                        except Exception as e:  # noqa: BLE001
+                            decky.logger.warning(f"панель: стан гри: {e!r}")
+                            view = ("", [])              # сховати, але процес не чіпати
+                    tick += 1
+                    title, lines = view
+                    msg = {"title": title, "lines": lines, "show": bool(title or lines) and focus == int(P.APPID),
+                           "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0),
+                           "top": bool(cfg.get("top"))}
+                    if self.ovl is not None and msg != getattr(self, "ovl_last", None):
                         self.ovl.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
                         await self.ovl.stdin.drain()
                         self.ovl_last = msg
             except Exception as e:  # noqa: BLE001
                 decky.logger.warning(f"панель поверх гри: {e!r}")
-                bad, self.ovl = getattr(self, "ovl", None), None
-                if bad is not None and bad.returncode is None:
-                    try:
-                        bad.terminate()                          # не лишати сироту з порожнім каналом
-                    except ProcessLookupError:
-                        pass
-            await asyncio.sleep(3)
+                self._ovl_stop()
+                self._ovl_died()
+            try:
+                await asyncio.wait_for(self.ovl_wake.wait(), 1)
+                self.ovl_wake.clear()
+                tick = 0                                 # змінили налаштування — перерахувати одразу
+            except asyncio.TimeoutError:
+                pass
 
     async def prices(self, kind="Currency"):
         try:
@@ -445,12 +479,7 @@ class Plugin:
             t = getattr(self, name, None)
             if t:
                 t.cancel()
-        ov = getattr(self, "ovl", None)
-        if ov is not None:
-            try:
-                ov.terminate()
-            except ProcessLookupError:
-                pass
+        self._ovl_stop()
         proc = getattr(self, "clip", None)
         if proc is not None:
             try:

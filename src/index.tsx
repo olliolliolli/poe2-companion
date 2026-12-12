@@ -762,7 +762,6 @@ function xpHint(char?: number | null, area?: number | null, town?: boolean) {
 
 let nowCache: Client | null = null;
 
-/** Лише під час гри й лише поточна сесія (LatestClient.txt). */
 type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; top: boolean; perf: boolean };
 const overlaySettings = callable<[], Res<OvlSt>>("overlay_settings");
 const setOverlay = callable<[string, unknown], Res<OvlSt>>("set_overlay");
@@ -810,7 +809,9 @@ function OverlayCard() {
               {o.top ? "Панель важливіша за лічильник FPS" : "Лічильник FPS важливіший за панель"}
               <div style={{ ...muted, whiteSpace: "normal" }}>
                 {o.top
-                  ? "Поки панель видно, лічильник FPS Steam ховається"
+                  ? o.perf
+                    ? "Лічильник FPS Steam увімкнений — поки панель видно, він прихований"
+                    : "Поки панель видно, лічильник FPS Steam ховається"
                   : o.perf
                     ? "Лічильник FPS зараз увімкнений — панелі не буде видно"
                     : "Панель видно, поки лічильник FPS вимкнений"}
@@ -828,6 +829,7 @@ function OverlayCard() {
   );
 }
 
+/** Лише під час гри й лише поточна сесія (LatestClient.txt). */
 function NowCard() {
   const [c, setC] = useState<Client | null>(nowCache);
   const visible = useQuickAccessVisible();

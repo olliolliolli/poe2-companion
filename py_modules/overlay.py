@@ -10,10 +10,13 @@ stdin: по рядку JSON {"title": str, "lines": [str], "show": bool, "pos": 
 "top": bool — показувати замість лічильника FPS Steam}
 """
 import json
+import os
 import subprocess
 import sys
+import warnings
 
 import gi
+warnings.simplefilter("ignore", DeprecationWarning)   # Gdk.Screen.get_width — у GTK3 ще працює
 gi.require_version("Gtk", "3.0")
 gi.require_version("GdkX11", "3.0")
 from gi.repository import Gtk, GLib, GdkX11  # noqa: E402
@@ -46,10 +49,30 @@ xid = GdkX11.X11Window.get_xid(win.get_window())
 xprop(xid, "GAMESCOPE_EXTERNAL_OVERLAY", 1)      # до показу — інакше gamescope на мить вважає його звичайним
 xprop(xid, "_NET_WM_WINDOW_OPACITY", 0)          # спершу прихована
 win.input_shape_combine_region(cairo.Region())   # кліки й дотики — наскрізь
+scr = win.get_screen()
+
+
+def _fit(*_a):
+    """gamescope розтягує вікно на екран лише при показі; після перемикання на ТВ — підганяємо самі."""
+    win.move(0, 0)
+    win.resize(scr.get_width(), scr.get_height())
+
+
+scr.connect("size-changed", _fit)
+_fit()
+
+
+def _cut(cr, text, width):
+    """Обрізати з «…», якщо не влазить (довга назва зони чи гему)."""
+    if cr.text_extents(text).x_advance <= width:
+        return text
+    while len(text) > 1 and cr.text_extents(text + "…").x_advance > width:
+        text = text[:-1]
+    return text + "…"
 
 
 def _wrap(cr, text, width):
-    words, out, cur = text.split(), [], ""
+    words, out, cur = [_cut(cr, w, width) for w in text.split()], [], ""
     for w in words:
         t = (cur + " " + w).strip()
         if cr.text_extents(t).x_advance > width and cur:
@@ -71,13 +94,14 @@ def draw(w, cr):
     cr.set_operator(cairo.OPERATOR_OVER)
     W, H = w.get_allocated_width(), w.get_allocated_height()
     k = max(0.6, H / 1200.0) * float(state.get("scale") or 1.0)
-    fs, ts, pad, box_w = 17 * k, 20 * k, 12 * k, 440 * k
+    fs, ts, pad, box_w = 19 * k, 22 * k, 13 * k, 480 * k
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(fs)
     rows = []
     for ln in state["lines"][:8]:
-        for i, part in enumerate(_wrap(cr, str(ln), box_w - 2 * pad)):
-            rows.append(("  " + part) if i else part)
+        warn = str(ln).startswith(("Нагорода", "Скоро"))       # золотим — і перенесені частини теж
+        for i, part in enumerate(_wrap(cr, str(ln), box_w - 3 * pad)):
+            rows.append((("  " + part) if i else part, warn))
     rows = rows[:10]
     lh = fs * 1.35
     h = pad * 2 + (ts * 1.4 if state["title"] else 0) + lh * len(rows)
@@ -97,15 +121,11 @@ def draw(w, cr):
         cr.set_font_size(ts)
         cr.set_source_rgb(*GOLD)
         cr.move_to(x + pad, cy + ts)
-        title = state["title"]
-        while cr.text_extents(title).x_advance > box_w - 2 * pad and len(title) > 4:
-            title = title[:-2]
-        cr.show_text(title)
+        cr.show_text(_cut(cr, state["title"], box_w - 2 * pad))
         cy += ts * 1.4
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(fs)
-    for r in rows:
-        warn = r.startswith(("⚠", "!", "Нагорода", "Скоро"))
+    for r, warn in rows:
         cr.set_source_rgb(*(GOLD if warn else BONE))
         cr.move_to(x + pad, cy + fs)
         cr.show_text(r)
@@ -122,21 +142,44 @@ def _opacity():
     return OPACITY_TOP if state.get("top") else OPACITY
 
 
-def on_stdin(src, cond):
-    line = sys.stdin.readline()
-    if not line:
-        Gtk.main_quit()                          # плагін закрив канал — виходимо
-        return False
-    try:
-        msg = json.loads(line)
-    except ValueError:
-        return True
+buf = b""
+
+
+def split_lines(data):
+    """Повні JSON-рядки з буфера + залишок (кілька повідомлень можуть прийти одним шматком)."""
+    *done, rest = data.split(b"\n")
+    msgs = []
+    for line in done:
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(m, dict):
+            msgs.append(m)
+    return msgs, rest
+
+
+def apply(msg):
     was = _opacity()
     state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale", "top")})
     now = _opacity()
     if now != was:
         xprop(xid, "_NET_WM_WINDOW_OPACITY", now)   # 0 — gamescope шар не малює
-    win.queue_draw()
+    if now == OPACITY_TOP:
+        win.get_window().raise_()                # нічию з лічильником Steam виграє верхнє вікно
+
+
+def on_stdin(src, cond):
+    global buf
+    chunk = os.read(sys.stdin.fileno(), 65536)
+    if not chunk:
+        Gtk.main_quit()                          # плагін закрив канал — виходимо
+        return False
+    msgs, buf = split_lines(buf + chunk)
+    for m in msgs:
+        apply(m)
+    if msgs:
+        win.queue_draw()
     return True
 
 

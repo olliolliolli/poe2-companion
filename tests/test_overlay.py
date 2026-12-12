@@ -35,5 +35,27 @@ class OverlayView(unittest.TestCase):
         self.assertEqual(title, "Somewhere · рівень зони 33")
 
 
+def _overlay_func(name):
+    """Функція з overlay.py без запуску GTK (модуль одразу створює вікно)."""
+    import ast
+    import json
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "py_modules", "overlay.py"),
+               encoding="utf-8").read()
+    node = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == name)
+    ns = {"json": json}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "overlay.py", "exec"), ns)
+    return ns[name]
+
+
+class OverlayStdin(unittest.TestCase):
+    def test_two_messages_in_one_chunk(self):
+        split = _overlay_func("split_lines")
+        msgs, rest = split(b'{"a":1}\n{"b":2}\n{"c"')
+        self.assertEqual(msgs, [{"a": 1}, {"b": 2}])
+        self.assertEqual(rest, b'{"c"')
+        msgs, rest = split(rest + b':3}\nnot json\n')
+        self.assertEqual((msgs, rest), ([{"c": 3}], b""))
+
+
 if __name__ == "__main__":
     unittest.main()
