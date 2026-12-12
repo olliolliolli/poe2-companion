@@ -46,8 +46,15 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    async def refresh_latest(self):
+        """Тег свіжого NeverSink з GitHub — у фоні, щоб статус не чекав мережу."""
+        try:
+            return _ok(tag=(await _run(P.filter_latest))["tag"])
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
     async def filter_options(self):
-        return _ok(strictness=P.STRICTNESS, styles=P.STYLES, name=P.FILTER_NAME)
+        return _ok(strictness=P.STRICTNESS, styles=P.STYLES)
 
     async def install_filter(self, strictness, style):
         try:
@@ -104,8 +111,13 @@ class Plugin:
             loc = await _run(P.locate)
             if not loc["client"]:
                 return _ok(found=False)
-            lines = await _run(P.tail_lines, loc["client"])
-            return _ok(found=True, **await _run(P.parse_client, lines))
+            if not await _run(P.game_running):
+                return _ok(found=True, running=False)
+            lines = await _run(P.tail_lines, P.client_source(loc["client"]))
+            st = await _run(P.parse_client, P.session_lines(lines))
+            st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"], st.get("cls"))
+            st.pop("whispers", None)
+            return _ok(found=True, running=True, **st)
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
@@ -117,6 +129,12 @@ class Plugin:
 
     async def _main(self):
         decky.logger.info("PoE2 Companion запущено")
+        try:
+            r = await _run(P.migrate_filter_name)
+            if r and r not in ("later", "renamed"):
+                decky.logger.info(f"фільтр Decky перейменовано на «{r}»")
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"міграція назви фільтра: {e!r}")
 
     async def _unload(self):
         pass
