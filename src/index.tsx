@@ -1451,18 +1451,22 @@ function Content() {
           />
         </PanelSectionRow>
         <PanelSectionRow>
-          <Focusable ref={tabsRef} style={{ display: "flex", gap: 4 }}>
+          <Focusable ref={tabsRef} style={{ display: "flex", gap: 3 }}>
             {TABS.map(([id, label]) => (
               <FButton
                 key={id}
                 onClick={() => setTab(id)}
                 style={{
                   ...(tab === id ? primary : dark),
-                  flex: 1,
+                  flex: `${label.length + 3} 1 0`,      // довші назви («Предмети») — ширша вкладка
                   minWidth: 0,
-                  padding: "6px 2px",
-                  fontSize: 12,
+                  padding: "6px 0",
+                  fontSize: 11.5,
+                  letterSpacing: 0,
                   fontFamily: SERIF,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "clip",
                 }}
               >
                 {label}
