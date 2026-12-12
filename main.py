@@ -196,8 +196,14 @@ class Plugin:
         return False
 
     def _focused_app(self):
-        m = re.search(r"=\s*(\d+)", self._x0(["xprop", "-root", "GAMESCOPE_FOCUSED_APP"]))
-        return int(m.group(1)) if m else None
+        """Чия картинка зараз на екрані. _GFX, а не FOCUSED_APP: коли відкрите бокове меню Steam (QAM),
+        фокус вводу в Steam (769), а картинка — гри; меню й так малюється поверх оверлею, ховати його не треба."""
+        out = self._x0(["xprop", "-root", "GAMESCOPE_FOCUSED_APP_GFX", "GAMESCOPE_FOCUSED_APP"])
+        for name in ("GAMESCOPE_FOCUSED_APP_GFX", "GAMESCOPE_FOCUSED_APP"):
+            m = re.search(name + r"\(CARDINAL\)\s*=\s*(\d+)", out)
+            if m:
+                return int(m.group(1))
+        return None
 
     def _ovl_stop(self):
         proc, self.ovl = getattr(self, "ovl", None), None
