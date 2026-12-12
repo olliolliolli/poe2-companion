@@ -104,8 +104,10 @@ class Plugin:
             loc = await _run(P.locate)
             if not loc["client"]:
                 return _ok(found=False)
+            if not await _run(P.game_running):
+                return _ok(found=True, running=False)
             lines = await _run(P.tail_lines, loc["client"])
-            return _ok(found=True, **await _run(P.parse_client, lines))
+            return _ok(found=True, running=True, **await _run(P.parse_client, P.session_lines(lines)))
         except Exception as e:  # noqa: BLE001
             return _err(e)
 

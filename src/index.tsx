@@ -35,7 +35,7 @@ type Plan = {
   passives_total: number;
 };
 type Client = {
-  found: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
+  found: boolean; running?: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
 };
 type Prices = { league: string; primary: string; rates: Record<string, number>; t?: number; lines: { id: string; name: string; value: number; change: number | null }[] };
@@ -263,10 +263,22 @@ const STRICT_UA: Record<string, string> = {
   "6-UBER-PLUS-STRICT": "6 · Убер+",
 };
 
+const filterChoice: { strict?: string; style?: string } = {};
+
 function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
   const [opts, setOpts] = useState<{ strictness: string[]; styles: string[]; name: string } | null>(null);
-  const [strict, setStrict] = useState(st.filter.strictness || "1-REGULAR");
-  const [style, setStyle] = useState(st.filter.style || "DEFAULT");
+  // вибір живе поза компонентом: випадний список відкривається в окремому вікні, Decky ховає й
+  // заново монтує вміст меню — локальний стан скидався б на «Звичайний»
+  const [strict, setStrictS] = useState(filterChoice.strict || st.filter.strictness || "1-REGULAR");
+  const [style, setStyleS] = useState(filterChoice.style || st.filter.style || "DEFAULT");
+  const setStrict = (v: string) => {
+    filterChoice.strict = v;
+    setStrictS(v);
+  };
+  const setStyle = (v: string) => {
+    filterChoice.style = v;
+    setStyleS(v);
+  };
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     filterOptions().then((r) => r.ok && setOpts(r));
@@ -648,6 +660,12 @@ function CampaignTab() {
     return () => window.clearInterval(t);
   }, [visible]);
   if (!c) return <PanelSectionRow><div style={muted}>Читаю журнал гри…</div></PanelSectionRow>;
+  if (c.found && c.running === false)
+    return (
+      <PanelSectionRow>
+        <div style={muted}>Гра не запущена. Під час гри тут: поточна зона, її рівень, твій рівень і чи не урізано досвід, смерті й шепоти цієї сесії.</div>
+      </PanelSectionRow>
+    );
   if (!c.found)
     return (
       <PanelSectionRow>

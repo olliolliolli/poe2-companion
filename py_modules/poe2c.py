@@ -931,6 +931,14 @@ def tail_lines(path, max_bytes=512 << 10):
     return lines[1:] if size > max_bytes else lines
 
 
+def session_lines(lines):
+    """Лише поточна сесія гри: після останнього «***** LOG FILE OPENING *****»."""
+    for i in range(len(lines) - 1, -1, -1):
+        if "LOG FILE OPENING" in lines[i]:
+            return lines[i + 1:]
+    return lines
+
+
 def parse_client(lines, char=None):
     """Стан з хвоста журналу: зона, рівень зони, персонаж, рівень, смерті, шепоти."""
     st = {"zone": None, "area_level": None, "char": None, "cls": None, "level": None,
