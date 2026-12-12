@@ -11,6 +11,7 @@ TAGS = re.compile(r"\s*\((implicit|rune|enchant|desecrated|fractured|crafted|aug
 # розширений текст (PoE2 1.0 копіює його і звичайним Ctrl+C):
 #   { Prefix Modifier "Rotund" (Tier: 7) — Life }
 #   +110(100-119) to maximum Life
+BR = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")          # [Armour], [Resistances|Fire Resistance]
 ADV_HDR = re.compile(r'^\{\s*(?P<kind>[^"{}]*?Modifier)(?:\s+"(?P<name>[^"]*)")?(?:\s*\(Tier:\s*(?P<tier>\d+)\))?[^}]*\}$')
 RANGE = re.compile(r"(\d+(?:\.\d+)?)\((?:-?\d+(?:\.\d+)?)-(?:-?\d+(?:\.\d+)?)\)")
 
@@ -74,22 +75,27 @@ def parse_item(text):
             continue
         if any(ln.startswith(("Note:", "\"")) for ln in lines):
             continue
-        tier = None
+        tier, hkind = None, None
         for ln in lines:
             h = ADV_HDR.match(ln)
             if h:
                 tier = int(h.group("tier")) if h.group("tier") else None
-                continue                          # заголовок моду — тир запам'ятовуємо для наступного рядка
+                hkind = next((w for w in (h.group("kind") or "").lower().split()
+                              if w in ("implicit", "rune", "enchant", "desecrated", "fractured", "crafted")), "explicit")
+                continue                          # заголовок моду — тир і тип для наступних рядків
             if ln.startswith("{"):
-                tier = None
+                tier, hkind = None, None
                 continue
-            ln = RANGE.sub(r"\1", ln).replace(" — Unscalable Value", "")
+            ln = BR.sub(r"\1", RANGE.sub(r"\1", ln).replace(" — Unscalable Value", ""))
+            tag = TAGS.search(ln)
+            clean = TAGS.sub("", ln)
             if tier is not None:
-                it.setdefault("tiers", {})[TAGS.sub("", ln)] = tier
+                it.setdefault("tiers", {})[clean] = tier
             if re.match(r"^[A-Z][A-Za-z ]+: ", ln) and not ln.startswith("Grants Skill:"):
                 continue                         # властивість (Physical Damage: …), не мод
             if len(ln) < 120 and not ln.startswith("Place into") and not ln.startswith("Right click"):
-                it["mods"].append(TAGS.sub("", ln))
+                it["mods"].append(clean)
+                it.setdefault("mod_kinds", []).append(tag.group(1).lower() if tag else (hkind or ""))
     return it
 
 

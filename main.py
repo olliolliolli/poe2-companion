@@ -18,6 +18,7 @@ if os.path.isdir(_PM) and _PM not in sys.path:
     sys.path.insert(0, _PM)
 import poe2c as P  # noqa: E402
 import items as IT  # noqa: E402
+import pricing as PR  # noqa: E402
 
 P.set_home(decky.DECKY_USER_HOME)
 
@@ -138,6 +139,8 @@ class Plugin:
         st = self._item_settings()
         st.pop("l4_backup", None)
         st["last"] = getattr(self, "last_item", None)
+        st["last_price"] = getattr(self, "last_price", None)
+        st.setdefault("price", True)
         st["watching"] = bool(getattr(self, "clip", None))
         st["seen_items"] = getattr(self, "seen_items", 0)
         return _ok(**st)
@@ -147,6 +150,12 @@ class Plugin:
         st["enabled"] = bool(on)
         P.save_json(os.path.join(P.DATA, "items.json"), st)
         return _ok(enabled=st["enabled"])
+
+    async def set_price_check(self, on):
+        st = self._item_settings()
+        st["price"] = bool(on)
+        P.save_json(os.path.join(P.DATA, "items.json"), st)
+        return _ok(price=st["price"])
 
     async def l4_backup(self, data=None):
         """Резервна копія прив'язки L4 до нашої зміни (для «Прибрати»)."""
@@ -184,6 +193,46 @@ class Plugin:
         except Exception:  # noqa: BLE001
             data = None
         return (data if isinstance(data, dict) else None), files[0]
+
+    def _league(self):
+        c = getattr(self, "league_c", None)
+        if c and time.time() - c[1] < 3600:
+            return c[0]
+        try:
+            lg = P.league()
+        except Exception:  # noqa: BLE001
+            lg = c[0] if c else "Standard"
+        self.league_c = (lg, time.time())
+        return lg
+
+    async def _price_worker(self):
+        self.price_busy = True
+        try:
+            while getattr(self, "price_text", None):
+                text, self.price_text = self.price_text, None    # перемагає останній предмет
+                try:
+                    pr = await _run(self._on_price, text)
+                    if not pr.get("quiet"):
+                        await decky.emit("p2c_price", pr)
+                except Exception as e:  # noqa: BLE001
+                    decky.logger.warning(f"ціна предмета: {e!r}")
+        finally:
+            self.price_busy = False
+
+    def _on_price(self, text):
+        import hashlib
+        key = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+        c = getattr(self, "price_c", None)
+        if c and c[0] == key and time.time() - c[1]["t"] < 300:
+            return c[1]                                     # той самий предмет ще раз — без нових запитів
+        item = IT.parse_item(text)
+        res = PR.price_item(item, self._league())
+        res["title"] = item.get("name") or item.get("base") or "Предмет"
+        res["t"] = int(time.time())
+        self.last_price = res
+        if res.get("ok"):
+            self.price_c = (key, res)
+        return res
 
     def _on_item(self, text):
         self.seen_items = getattr(self, "seen_items", 0) + 1
@@ -237,6 +286,10 @@ class Plugin:
                         await decky.emit("p2c_item", res)
                     except Exception as e:  # noqa: BLE001
                         decky.logger.warning(f"оцінка предмета: {e!r}")
+                    if self._item_settings().get("price", True):
+                        self.price_text = msg["item"]          # ціну рахуємо окремо: вердикт наступного не чекає
+                        if not getattr(self, "price_busy", False):
+                            asyncio.get_event_loop().create_task(self._price_worker())
                 elif msg.get("ready"):
                     self.clip_fails = 0
                 elif msg.get("error"):
