@@ -484,7 +484,7 @@ class CoreTests(unittest.TestCase):
             f.write(f"[UI]\nitem_filter={old}.filter\n")
         P.save_json(os.path.join(P.DATA, "filter.json"), {"name": new, "pending_old": old})
         with mock.patch.object(P, "game_running", return_value=None):
-            self.assertEqual(P.finish_pending(self.docs), "switched")
+            self.assertEqual(P.finish_pending(self.docs), "done")
         self.assertEqual(P.game_filter(self.docs)["selected"], new + ".filter")
         self.assertFalse(os.path.exists(os.path.join(self.docs, old + ".filter")))
 
@@ -534,6 +534,12 @@ class CoreTests(unittest.TestCase):
     def test_build_plan_link_https_only(self):
         self.assertEqual(P.build_plan({"name": "x", "link": "steam://run/1"})["link"], "")
         self.assertEqual(P.build_plan({"name": "x", "link": "https://a.b/c"})["link"], "https://a.b/c")
+
+    def test_stage_for_skips_other_class(self):
+        P.save_build(json.dumps({"name": "Lvl 23-46 - Trinity", "ascendancy": "Duelist1"}), "a", self.docs)
+        P.save_build(json.dumps({"name": "Lvl 20-40 - Blood Mage", "ascendancy": "Witch2"}), "b", self.docs)
+        self.assertEqual(P.stage_for(30, self.docs, "Witch")["name"], "Lvl 20-40 - Blood Mage")
+        self.assertIsNone(P.stage_for(30, self.docs, "Ranger"))
 
 
 if __name__ == "__main__":

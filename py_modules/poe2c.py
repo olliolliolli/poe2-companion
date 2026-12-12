@@ -316,7 +316,7 @@ def finish_pending(docs=None):
     r = _replace_old_filter(docs, old, new)
     st.pop("pending_old", None)
     save_json(fpath, st)
-    return r
+    return "done" if r == "switched" else ""
 
 
 def migrate_filter_name(docs=None):
@@ -334,11 +334,11 @@ def migrate_filter_name(docs=None):
         return "later"
     if not os.path.isfile(os.path.join(docs, name + ".filter")):
         shutil.copy2(old, os.path.join(docs, name + ".filter"))
-    _replace_old_filter(docs, FILTER_NAME, name)
+    sw = _replace_old_filter(docs, FILTER_NAME, name)
     st["name"] = name
     st["path"] = os.path.join(docs, name + ".filter")
     save_json(fpath, st)
-    return name
+    return name if sw == "switched" else "renamed"
 
 
 def game_filter(docs):
@@ -425,7 +425,7 @@ def filter_status(docs=None):
         try:
             m = migrate_filter_name(docs)
             f = finish_pending(docs)
-            switched = m if m and m != "later" else ("pending" if f == "switched" else "")
+            switched = m if m and m not in ("later", "renamed") else ("done" if f == "done" else "")
         except Exception:  # noqa: BLE001 — статус показуємо за будь-яких умов
             pass
     st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
@@ -476,6 +476,7 @@ def _summary(path, data=None):
                 break
         if isinstance(data.get("ascendancy"), str) and data["ascendancy"]:
             s["class"] = ascendancy_name(data["ascendancy"])
+            s["asc"] = data["ascendancy"]
         for k in ("author", "creator"):
             if isinstance(data.get(k), str):
                 s["author"] = data[k][:60]
@@ -1003,19 +1004,26 @@ def client_source(client):
 RE_STAGE = re.compile(r"(?i)\bLvl\s*(\d+)\s*-\s*(\d+)")
 
 
-def stage_for(level, docs=None):
-    """Етап білда в BuildPlanner під рівень персонажа: «Lvl 23-46 - …» (Mobalytics) або «Endgame» після 65."""
+def stage_for(level, docs=None, cls=None):
+    """Етап білда в BuildPlanner під рівень персонажа: «Lvl 23-46 - …» (Mobalytics) або «Endgame» після 65.
+    cls — клас персонажа з журналу (Witch, Duelist…): білди іншого класу пропускаємо."""
     if not level:
         return None
-    best = None
+    best, exact = None, None
     for b in list_builds(docs):
+        base = re.match(r"[A-Za-z]+", b.get("asc") or "")
+        if cls and base and base.group(0).lower() != str(cls).lower():
+            continue
         n = b.get("name") or ""
         m = RE_STAGE.search(n)
         if m and int(m.group(1)) <= level < int(m.group(2)):
             return {"name": n, "file": b["file"]}
-        if not m and re.search(r"(?i)\bendgame\b", n) and level >= 65 and not best:
-            best = {"name": n, "file": b["file"]}
-    return best
+        if not m and level >= 65:
+            if not exact and re.match(r"(?i)endgame\b", n):
+                exact = {"name": n, "file": b["file"]}
+            elif not best and re.search(r"(?i)\bendgame\b", n):
+                best = {"name": n, "file": b["file"]}
+    return exact or best
 
 
 def session_lines(lines):

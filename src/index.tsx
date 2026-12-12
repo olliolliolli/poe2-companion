@@ -817,9 +817,10 @@ function Content() {
         }
         setSt(r);
         setError("");
-        if (r.filter.switched && r.filter.switched !== "pending")
+        if (r.filter.switched && r.filter.switched !== "done")
           toast("Фільтр у грі перемкнено", `Тепер «${r.filter.switched}» — як на сайті NeverSink`);
-        else if (r.filter.switched === "pending") toast("Фільтр у грі перемкнено", `Тепер «${r.filter.name}»`);
+        else if (r.filter.switched === "done") toast("Фільтр у грі перемкнено", `Тепер «${r.filter.name}»`);
+        if (!latestSeen && r.filter.latest) latestSeen = r.filter.latest;
       })
       .catch((e) => setError(String(e)));
   useEffect(() => {
@@ -898,6 +899,7 @@ function Content() {
 }
 
 let stageTimer = 0;
+let lastChar = "";
 let latestSeen = "";
 let lastStage = "";
 
@@ -907,6 +909,10 @@ function stageWatch() {
       if (!r.ok || !r.running) {
         lastStage = "";
         return;
+      }
+      if ((r.char || "") !== lastChar) {
+        lastChar = r.char || "";                // інший персонаж — без хибного тосту «новий етап»
+        lastStage = "";
       }
       const n = r.stage?.name || "";
       if (n && lastStage && n !== lastStage)

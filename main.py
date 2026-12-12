@@ -115,7 +115,7 @@ class Plugin:
                 return _ok(found=True, running=False)
             lines = await _run(P.tail_lines, P.client_source(loc["client"]))
             st = await _run(P.parse_client, P.session_lines(lines))
-            st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"])
+            st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"], st.get("cls"))
             st.pop("whispers", None)
             return _ok(found=True, running=True, **st)
         except Exception as e:  # noqa: BLE001
@@ -131,7 +131,7 @@ class Plugin:
         decky.logger.info("PoE2 Companion запущено")
         try:
             r = await _run(P.migrate_filter_name)
-            if r and r != "later":
+            if r and r not in ("later", "renamed"):
                 decky.logger.info(f"фільтр Decky перейменовано на «{r}»")
         except Exception as e:  # noqa: BLE001
             decky.logger.warning(f"міграція назви фільтра: {e!r}")
