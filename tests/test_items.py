@@ -142,5 +142,38 @@ class Review(unittest.TestCase):
         self.assertNotIn("Physical Damage: 10-20", it["mods"])
 
 
+ADV = """Item Class: Body Armours
+Rarity: Rare
+Doom Shell
+Advanced Rogue Garb
+--------
+Evasion Rating: 412 (augmented)
+--------
+Requires: Level 45, 68 Dex
+--------
+Item Level: 52
+--------
+{ Rune Modifier — Elemental, Fire, Resistance }
++24(20-25)% to Fire Resistance (rune)
+--------
+{ Prefix Modifier "Rotund" (Tier: 7) — Life }
++87(80-99) to maximum Life
+{ Suffix Modifier "of the Seal" (Tier: 4) — Elemental, Cold, Resistance }
++31(30-35)% to Cold Resistance
+{ Prefix Modifier "Agile" (Tier: 5) — Defences }
+15(14-20)% increased Evasion Rating
+"""
+
+
+class Advanced(unittest.TestCase):
+    def test_advanced_same_mods_as_simple(self):
+        a, b = IT.parse_item(ADV), IT.parse_item(ARMOUR)
+        self.assertEqual(sorted(a["mods"]), sorted(b["mods"]))
+        self.assertEqual(a["tiers"].get("+87 to maximum Life"), 7)
+
+    def test_advanced_verdict(self):
+        self.assertEqual(IT.evaluate(IT.parse_item(ADV), BUILD, 50)["verdict"], "good")
+
+
 if __name__ == "__main__":
     unittest.main()
