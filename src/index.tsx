@@ -635,6 +635,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
         </PanelSectionRow>
       ))}
       <NowCard />
+      <OverlayCard />
       {last?.filter && !st.filter.custom_active && !st.filter.running && (
         <PanelSectionRow>
           <FButton
@@ -762,6 +763,71 @@ function xpHint(char?: number | null, area?: number | null, town?: boolean) {
 let nowCache: Client | null = null;
 
 /** Лише під час гри й лише поточна сесія (LatestClient.txt). */
+type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; top: boolean; perf: boolean };
+const overlaySettings = callable<[], Res<OvlSt>>("overlay_settings");
+const setOverlay = callable<[string, unknown], Res<OvlSt>>("set_overlay");
+const SCALES: [number, string][] = [[0.85, "дрібна"], [1, "звичайна"], [1.2, "велика"]];
+
+function OverlayCard() {
+  const [o, setO] = useState<OvlSt | null>(null);
+  const visible = useQuickAccessVisible();
+  useEffect(() => {
+    if (!visible) return;
+    overlaySettings().then((r) => r.ok && setO(r)).catch(() => undefined);
+  }, [visible]);
+  const set = (k: string, v: unknown) =>
+    setOverlay(k, v)
+      .then((r) => r.ok && setO((p) => ({ ...(p as OvlSt), ...r })))
+      .catch(() => undefined);
+  if (!o) return null;
+  const nextScale = SCALES[(SCALES.findIndex(([v]) => v === o.scale) + 1) % SCALES.length] ?? SCALES[1];
+  const curScale = (SCALES.find(([v]) => v === o.scale) ?? SCALES[1])[1];
+  return (
+    <>
+      <PanelSectionRow>
+        <H top={10}>Панель поверх гри</H>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div style={{ ...muted, marginBottom: 2 }}>
+          Під час гри в кутку екрана видно: де ти зараз (акт, зона чи мапа), порада для зони, які геми потрібні на твоєму рівні й що буде далі.
+          Дотики й кнопки проходять крізь неї, у меню Steam вона ховається. gamescope показує лише один такий шар — тож або панель, або лічильник FPS Steam.
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton style={{ ...btn, ...(o.enabled ? {} : primary) }} onClick={() => set("enabled", !o.enabled)}>
+          {o.enabled ? "Вимкнути панель" : "Увімкнути панель"}
+        </FButton>
+      </PanelSectionRow>
+      {o.enabled && (
+        <>
+          <PanelSectionRow>
+            <FButton style={btn} onClick={() => set("pos", o.pos === "right" ? "left" : "right")}>
+              Місце: {o.pos === "right" ? "праворуч" : "ліворуч"}
+            </FButton>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <FButton style={btn} onClick={() => set("top", !o.top)}>
+              {o.top ? "Панель важливіша за лічильник FPS" : "Лічильник FPS важливіший за панель"}
+              <div style={{ ...muted, whiteSpace: "normal" }}>
+                {o.top
+                  ? "Поки панель видно, лічильник FPS Steam ховається"
+                  : o.perf
+                    ? "Лічильник FPS зараз увімкнений — панелі не буде видно"
+                    : "Панель видно, поки лічильник FPS вимкнений"}
+              </div>
+            </FButton>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <FButton style={btn} onClick={() => set("scale", nextScale[0])}>
+              Розмір: {curScale}
+            </FButton>
+          </PanelSectionRow>
+        </>
+      )}
+    </>
+  );
+}
+
 function NowCard() {
   const [c, setC] = useState<Client | null>(nowCache);
   const visible = useQuickAccessVisible();

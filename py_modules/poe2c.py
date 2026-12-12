@@ -1382,3 +1382,35 @@ def prices(kind="Currency", lg=None):
          "rates": core.get("rates", {}), "lines": lines, "t": int(time.time())}
     save_json(cache, c)
     return c
+
+
+def overlay_view(st):
+    """Що показати на панелі: мапа / зона кампанії + етап білда. Коротко — 5–8 рядків."""
+    if not st.get("running"):
+        return "", []
+    title, lines = "", []
+    t = st.get("tracker") or {}
+    maps = st.get("maps") or {}
+    if st.get("in_map"):
+        title = f"Мапа: {st.get('zone')}"
+        if maps.get("maps"):
+            avg = f" · ~{round(maps['avg_s'] / 60)} хв/мапу" if maps.get("avg_s") else ""
+            lines.append(f"Мап за сесію: {maps['maps']}{avg}" + (f" · смертей: {maps['deaths']}" if maps.get("deaths") else ""))
+    elif st.get("guide"):
+        g = st["guide"]
+        title = f"Акт {g['act']} · {st.get('zone')}"
+        lines += g.get("tips", [])[:2]
+        if g.get("rewards"):
+            lines.append("Нагорода: " + ", ".join(g["rewards"][:2]))
+    elif st.get("zone"):
+        title = st["zone"] + (f" · рівень зони {st['area_level']}" if st.get("area_level") and not st.get("town") else "")
+    if st.get("level"):
+        lines.append(f"Рівень {st['level']}" + (" (останній відомий)" if st.get("level_guess") else "")
+                     + (f" · {st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
+    if t and not t.get("approx"):
+        now = [g["name"] for g in t.get("now") or []][:4]
+        if now:
+            lines.append("Геми: " + ", ".join(now))
+        for g in (t.get("soon") or [])[:2]:
+            lines.append(f"Скоро (з {g['from']}): {g['name']}")
+    return title, lines

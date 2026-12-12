@@ -6,6 +6,7 @@
 """
 import asyncio
 import json
+import re
 import os
 import sys
 import time
@@ -109,25 +110,136 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    def _now_state(self):
+        """Стан гри для картки «Зараз у грі» і панелі поверх гри (кеш 2 с — обидва питають часто)."""
+        c = getattr(self, "now_c", None)
+        if c and time.time() - c[0] < 2:
+            return c[1]
+        loc = P.locate()
+        if not loc["client"]:
+            st = {"found": False}
+        elif not P.game_running():
+            st = {"found": True, "running": False}
+        else:
+            lines = P.session_lines(P.tail_lines(P.client_source(loc["client"])))
+            st = P.with_last_char(P.parse_client(lines))
+            st["stage"] = P.stage_for(st.get("level"), loc["docs"], st.get("cls"))
+            st["tracker"] = P.build_now(st.get("level"), st.get("cls"), loc["docs"])
+            st["guide"] = P.zone_guide(st.get("zone"))
+            runs = P.map_runs(lines, st.get("char"))
+            st["maps"] = P.map_summary(runs, getattr(self, "price_log", [])) if runs else None
+            st["in_map"] = bool(runs and runs[-1]["open"] and runs[-1]["name"] == st.get("zone"))
+            st.pop("whispers", None)
+            st.update(found=True, running=True)
+        self.now_c = (time.time(), st)
+        return st
+
     async def client_state(self):
         try:
-            loc = await _run(P.locate)
-            if not loc["client"]:
-                return _ok(found=False)
-            if not await _run(P.game_running):
-                return _ok(found=True, running=False)
-            lines = await _run(P.tail_lines, P.client_source(loc["client"]))
-            st = await _run(P.with_last_char, await _run(P.parse_client, P.session_lines(lines)))
-            st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"], st.get("cls"))
-            st["tracker"] = await _run(P.build_now, st.get("level"), st.get("cls"), loc["docs"])
-            st["guide"] = P.zone_guide(st.get("zone"))
-            sess = P.session_lines(lines)
-            runs = await _run(P.map_runs, sess, st.get("char"))
-            st["maps"] = P.map_summary(runs, getattr(self, "price_log", [])) if runs else None
-            st.pop("whispers", None)
-            return _ok(found=True, running=True, **st)
+            return _ok(**await _run(self._now_state))
         except Exception as e:  # noqa: BLE001
             return _err(e)
+
+    # ---------------- панель поверх гри (gamescope external overlay, окремий процес)
+
+    def _ovl_settings(self):
+        st = P.load_json(os.path.join(P.DATA, "overlay.json"), {}) or {}
+        st.setdefault("enabled", True)
+        st.setdefault("pos", "left")
+        st.setdefault("scale", 1.0)
+        st.setdefault("top", True)            # інакше з увімкненим лічильником FPS панелі не видно
+        return st
+
+    async def overlay_settings(self):
+        st = self._ovl_settings()
+        st["running"] = bool(getattr(self, "ovl", None))
+        st["perf"] = await _run(self._perf_overlay_on)
+        return _ok(**st)
+
+    async def set_overlay(self, key, value):
+        st = self._ovl_settings()
+        if key in ("enabled", "top"):
+            st[key] = bool(value)
+        elif key == "pos" and value in ("left", "right"):
+            st[key] = value
+        elif key == "scale" and isinstance(value, (int, float)) and 0.5 <= value <= 2:
+            st[key] = float(value)
+        else:
+            return _err("невідоме налаштування")
+        P.save_json(os.path.join(P.DATA, "overlay.json"), st)
+        self.ovl_last = None                      # перемалювати одразу
+        return _ok(**st)
+
+    @staticmethod
+    def _x0(args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
+        env["DISPLAY"] = ":0"
+        try:
+            import subprocess
+            return subprocess.run(args, capture_output=True, text=True, env=env, timeout=3).stdout or ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _perf_overlay_on(self):
+        """Чи видно зараз лічильник продуктивності Steam (mangoapp тримає EXTERNAL_OVERLAY=1, лише коли видимий)."""
+        tree = self._x0(["xwininfo", "-root", "-children"])
+        for ln in tree.splitlines():
+            if "mangoapp" in ln:
+                m = re.match(r"\s*(0x[0-9a-f]+)", ln)
+                if m and "= 1" in self._x0(["xprop", "-id", m.group(1), "GAMESCOPE_EXTERNAL_OVERLAY"]):
+                    return True
+        return False
+
+    def _focused_app(self):
+        m = re.search(r"=\s*(\d+)", self._x0(["xprop", "-root", "GAMESCOPE_FOCUSED_APP"]))
+        return int(m.group(1)) if m else None
+
+    async def _ovl_loop(self):
+        script = os.path.join(os.path.dirname(P.__file__), "overlay.py")
+        while True:
+            try:
+                cfg = await _run(self._ovl_settings)
+                running = cfg.get("enabled") and await _run(P.game_running)
+                proc = getattr(self, "ovl", None)
+                if proc is not None and proc.returncode is not None:
+                    self.ovl = proc = None                       # впав — перезапустимо
+                if running and proc is None:
+                    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
+                    env["DISPLAY"] = ":0"
+                    self.ovl = await asyncio.create_subprocess_exec(
+                        "/usr/bin/python3", "-I", script, stdin=asyncio.subprocess.PIPE,
+                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, env=env)
+                    self.ovl_last = None
+                elif not running and proc is not None:
+                    try:
+                        proc.stdin.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    try:
+                        proc.terminate()
+                    except ProcessLookupError:
+                        pass
+                    self.ovl = None
+                if running and self.ovl is not None:
+                    st = await _run(self._now_state)
+                    title, lines = P.overlay_view(st)
+                    focus = await _run(self._focused_app)
+                    show = bool(title or lines) and (focus is None or focus == int(P.APPID))
+                    msg = {"title": title, "lines": lines, "show": show, "pos": cfg.get("pos", "left"),
+                           "scale": float(cfg.get("scale") or 1.0), "top": bool(cfg.get("top"))}
+                    if msg != getattr(self, "ovl_last", None):
+                        self.ovl.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+                        await self.ovl.stdin.drain()
+                        self.ovl_last = msg
+            except Exception as e:  # noqa: BLE001
+                decky.logger.warning(f"панель поверх гри: {e!r}")
+                bad, self.ovl = getattr(self, "ovl", None), None
+                if bad is not None and bad.returncode is None:
+                    try:
+                        bad.terminate()                          # не лишати сироту з порожнім каналом
+                    except ProcessLookupError:
+                        pass
+            await asyncio.sleep(3)
 
     async def prices(self, kind="Currency"):
         try:
@@ -319,6 +431,8 @@ class Plugin:
         decky.logger.info("PoE2 Companion запущено")
         self.clip = None
         self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
+        self.ovl = None
+        self.ovl_task = asyncio.get_event_loop().create_task(self._ovl_loop())
         try:
             r = await _run(P.migrate_filter_name)
             if r and r not in ("later", "renamed"):
@@ -327,9 +441,16 @@ class Plugin:
             decky.logger.warning(f"міграція назви фільтра: {e!r}")
 
     async def _unload(self):
-        t = getattr(self, "clip_task", None)
-        if t:
-            t.cancel()
+        for name in ("clip_task", "ovl_task"):
+            t = getattr(self, name, None)
+            if t:
+                t.cancel()
+        ov = getattr(self, "ovl", None)
+        if ov is not None:
+            try:
+                ov.terminate()
+            except ProcessLookupError:
+                pass
         proc = getattr(self, "clip", None)
         if proc is not None:
             try:
