@@ -86,12 +86,60 @@ class Items(unittest.TestCase):
         r = IT.evaluate(IT.parse_item(GEM), BUILD, 20)
         self.assertEqual(r["verdict"], "gem")
         other = GEM.replace("Earthquake", "Spark")
-        self.assertEqual(IT.evaluate(IT.parse_item(other), BUILD, 20)["verdict"], "no")
+        self.assertEqual(IT.evaluate(IT.parse_item(other), BUILD, 20)["verdict"], "unknown")
 
     def test_no_build_and_unknown_slot(self):
         self.assertEqual(IT.evaluate(IT.parse_item(ARMOUR), None)["verdict"], "unknown")
         odd = ARMOUR.replace("Body Armours", "Relics")
         self.assertEqual(IT.evaluate(IT.parse_item(odd), BUILD)["verdict"], "unknown")
+
+
+class Review(unittest.TestCase):
+    B = {"name": "T", "skills": [{"id": "Metadata/Items/Gems/SkillGemCyclone",
+                                  "support_skills": ["Metadata/Items/Gems/SupportGemIceBiteTwo"]}],
+         "inventory_slots": [
+             {"inventory_id": "Amulet1", "additional_text": "Azure Amulet\n1. +# to maximum Mana"},
+             {"inventory_id": "Flask1", "additional_text": "Greater Life Flask"},
+             {"inventory_id": "Flask1", "slot_x": 1, "additional_text": "Medium Mana Flask"},
+             {"inventory_id": "Weapon1", "additional_text": "Glass Shank"},
+             {"inventory_id": "Offhand2", "additional_text": "Aegis Buckler"},
+             {"inventory_id": "BodyArmour1", "additional_text": "Full Plate\n1. +# to maximum Life"}]}
+
+    def item(self, cls, name, base, mods=""):
+        return IT.parse_item(f"Item Class: {cls}\nRarity: Rare\n{name}\n{base}\n--------\nItem Level: 40\n--------\n{mods}")
+
+    def test_amulet_base_not_matched_by_word(self):
+        r = IT.evaluate(self.item("Amulets", "X", "Gold Amulet"), self.B, 30)
+        self.assertTrue(any("Гайд радить базу: Azure Amulet" in x for x in r["lines"]))
+
+    def test_flask_picks_matching_entry(self):
+        r = IT.evaluate(self.item("Life Flasks", "Greater Life Flask", "Greater Life Flask"), self.B, 30)
+        self.assertTrue(any("База як у гайді (Greater Life Flask)" in x for x in r["lines"]))
+
+    def test_buckler_matches_offhand(self):
+        r = IT.evaluate(self.item("Bucklers", "X", "Aegis Buckler"), self.B, 30)
+        self.assertTrue(any("База як у гайді (Aegis Buckler)" in x for x in r["lines"]))
+
+    def test_rare_without_wanted_mods_is_not_no(self):
+        r = IT.evaluate(self.item("Body Armours", "X", "Full Plate", "+40% to Fire Resistance\n"), self.B, 30)
+        self.assertEqual(r["verdict"], "ok")
+
+    def test_unidentified(self):
+        it = IT.parse_item("Item Class: Body Armours\nRarity: Rare\nFull Plate\n--------\nItem Level: 40\n--------\nUnidentified\n")
+        self.assertTrue(it.get("unidentified"))
+        r = IT.evaluate(it, self.B, 30)
+        self.assertTrue(any("Не ідентифіковано" in x for x in r["lines"]))
+
+    def test_gems_roman_and_uncut(self):
+        g = IT.parse_item("Item Class: Support Gems\nRarity: Gem\nIce Bite II\n--------\nLevel: 1\n")
+        self.assertEqual(IT.evaluate(g, self.B, 30)["verdict"], "gem")
+        u = IT.parse_item("Item Class: Uncut Skill Gems\nRarity: Currency\nUncut Skill Gem\n--------\nLevel: 5\n")
+        self.assertEqual(IT.evaluate(u, self.B, 30)["verdict"], "unknown")
+
+    def test_property_lines_not_mods(self):
+        it = IT.parse_item("Item Class: Two Hand Swords\nRarity: Rare\nX\nGreatsword\n--------\nTwo Hand Sword\n"
+                           "Physical Damage: 10-20\n--------\nItem Level: 40\n--------\n+20 to Strength\n")
+        self.assertNotIn("Physical Damage: 10-20", it["mods"])
 
 
 if __name__ == "__main__":

@@ -907,6 +907,8 @@ const CCS = () => (window as any).controllerConfiguratorStore;
 async function openL4() {
   const s = CCS();
   if (!s) throw new Error("редактор розкладок Steam недоступний (оновлення Steam?)");
+  if (s.BIsPreviewing || s.m_locationPathname)
+    throw new Error("Закрий налаштування контролера Steam і спробуй ще раз");
   const c = (s.m_controllerList || []).find((x: any) => x.eControllerType === 102) ?? (s.m_controllerList || [])[0];
   if (!c) throw new Error("вбудований контролер не знайдено");
   s.EnsureEditingConfiguration(POE2, c.nControllerIndex);
@@ -936,13 +938,46 @@ async function setL4(ctx: any, bindingIndex: number, nb?: any) {
 const keysOf = (inp: any) => (inp?.activators?.[0]?.bindings ?? []).map((b: any) => b?.keyboard_key?.key ?? (b?.type === T_KEY ? -1 : `t${b?.type}`));
 const isOurs = (inp: any) => inp?.activators?.length === 1 && JSON.stringify(keysOf(inp)) === JSON.stringify([K_LCTRL, K_C]);
 
+/** Повернути редактор Steam до гри, яку він редагував до нас. */
+function restoreEditor(prev: { app: number | null; idx: number | null }) {
+  const s = CCS();
+  try {
+    if (s && prev.app != null && prev.app > 0 && prev.app !== POE2) s.EnsureEditingConfiguration(prev.app, prev.idx);
+  } catch {
+    /* не критично */
+  }
+}
+
 async function bindL4(): Promise<string> {
+  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
+  try {
+    return await bindL4Inner();
+  } finally {
+    restoreEditor(prev);
+  }
+}
+
+async function unbindL4(): Promise<string> {
+  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
+  try {
+    return await unbindL4Inner();
+  } finally {
+    restoreEditor(prev);
+  }
+}
+
+async function bindL4Inner(): Promise<string> {
   let ctx = await openL4();
-  if (isOurs(ctx.inp)) return "already";
+  if (isOurs(ctx.inp)) {
+    await l4SetState(true);
+    return "already";
+  }
   const acts = ctx.inp.activators ?? [];
+  if (acts.length === 0) throw new Error("L4 у розкладці PoE2 порожній — прив'яжи вручну: L4 → Left Control + C");
   if (ctx.cfg.sets.length !== 1 || acts.length !== 1 || acts[0].activation !== 1 || (acts[0].bindings ?? []).length !== 1)
     throw new Error("L4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: L4 → Left Control + C");
-  await l4Backup({ activators: acts, url: ctx.cfg.url ?? "" });
+  const bk = await l4Backup({ activators: acts, url: ctx.cfg.url ?? "" });
+  if (!bk.ok || !bk.backup) throw new Error("Не вдалося зберегти резервну копію L4 — нічого не змінював");
   await setL4(ctx, 0, { type: T_KEY, keyboard_key: { key: K_LCTRL } });
   ctx = await openL4();
   await setL4(ctx, ctx.inp.activators[0].bindings.length, { type: T_KEY, keyboard_key: { key: K_C } });
@@ -952,7 +987,7 @@ async function bindL4(): Promise<string> {
   return "done";
 }
 
-async function unbindL4(): Promise<string> {
+async function unbindL4Inner(): Promise<string> {
   const ctx = await openL4();
   if (!isOurs(ctx.inp)) {
     await l4SetState(false);
@@ -963,6 +998,7 @@ async function unbindL4(): Promise<string> {
   await setL4(ctx, 1);                        // прибрати C
   const ctx2 = await openL4();
   if (orig) await setL4(ctx2, 0, orig);       // повернути, що було (зазвичай кнопка X)
+  else await setL4(ctx2, 0);                  // копії немає — прибрати й Ctrl, лишити L4 порожнім
   await l4SetState(false);
   return "done";
 }
@@ -998,9 +1034,10 @@ function ItemsTab() {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Порівняння предметів з білдом</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Порівняння предметів з білдом · експеримент</div>
           <div style={{ marginTop: 4 }}>
             У грі наведи на предмет і натисни <b>L4</b> — поверх гри з'явиться оцінка: чи радить його автор білда, база, бажані моди, рівень.
+            Це порівняння з порадами автора білда, а не точний розрахунок, як у Path of Building. Якщо після L4 гра перемикається на мишу й назад — напиши, це перевіряємо.
           </div>
           <div style={{ ...muted, marginTop: 4 }}>
             L4: {st?.l4 ? "прив'язано до Ctrl+C ✓" : "ще не прив'язано"} · порівняння {st?.enabled ? "увімкнено" : "вимкнено"}

@@ -24,7 +24,7 @@ SLOT_UA = {"Weapon1": "зброя", "Weapon2": "друга рука", "Offhand1"
            "Amulet1": "амулет", "Ring1": "кільце", "Ring2": "кільце", "Belt1": "пояс",
            "Flask1": "фласка", "Charm1": "чарм"}
 STOP = {"to", "of", "the", "a", "an", "and", "your", "with", "for", "per", "increased", "reduced", "more",
-        "less", "additional", "maximum", "adds", "gain", "gains", "on", "in", "while", "by", "is", "are", "you"}
+        "less", "additional", "adds", "gain", "gains", "on", "in", "while", "by", "is", "are", "you"}
 
 
 def parse_item(text):
@@ -52,7 +52,8 @@ def parse_item(text):
         if m:
             it["ilvl"] = int(m.group(1))
             continue
-        m = re.search(r"Requires:?.*?Level\s*(\d+)", joined)
+        m = re.search(r"Requires:?.*?Level\D{0,3}(\d+)", joined) or \
+            (re.search(r"^Level\D{0,3}(\d+)", joined) if lines[0].startswith("Requirements") else None)
         if m:
             it["req"] = int(m.group(1))
             continue
@@ -63,9 +64,14 @@ def parse_item(text):
         if lines == ["Corrupted"]:
             it["corrupted"] = True
             continue
+        if re.match(r"^Unidentified\b", lines[0]):
+            it["unidentified"] = True
+            continue
         if any(ln.startswith(("Note:", "{", "\"")) for ln in lines):
             continue
         for ln in lines:
+            if re.match(r"^[A-Z][A-Za-z ]+: ", ln) and not ln.startswith("Grants Skill:"):
+                continue                         # властивість (Physical Damage: …), не мод
             if len(ln) < 120 and not ln.startswith("Place into") and not ln.startswith("Right click"):
                 it["mods"].append(TAGS.sub("", ln))
     return it
@@ -84,10 +90,32 @@ def _slots_for(cls):
     return []
 
 
+ROMAN = {"two": "ii", "three": "iii", "four": "iv", "five": "v"}
+
+
 def _gem_id_name(gid):
     g = str(gid).rsplit("/", 1)[-1]
     g = re.sub(r"^(SkillGem|SupportGem|Support)", "", g)
-    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", g).replace("_", " ").strip().lower()
+    g = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", g).replace("_", " ").strip().lower()
+    return " ".join(ROMAN.get(w, w) for w in g.split())
+
+
+def _base_ok(guide, item_base):
+    gw = _words(guide)
+    return bool(gw) and gw <= _words(item_base)       # усі слова бази з гайду є в базі предмета
+
+
+def _pick(cands, item, level):
+    """Найкращий запис слота: рекомендований унікальний > збіг бази > підходить за рівнем > перший."""
+    nm = (item.get("name") or "").lower()
+
+    def key(g):
+        a, b = _interval(g)
+        base, _ = _desired(g.get("additional_text") or "")
+        return (bool(nm) and (g.get("unique_name") or "").lower() == nm,
+                _base_ok(base, item.get("base") or ""),
+                not level or a <= level <= b)
+    return max(cands, key=key) if cands else None
 
 
 def _interval(x):
@@ -115,54 +143,53 @@ def evaluate(item, build, level=None):
     if not build:
         return {"verdict": "unknown", "title": name, "lines": ["Немає білда для порівняння — встанови білд у «Білди»"]}
     if "gem" in cls:
-        gname = re.sub(r"\bsupport\b", "", (item.get("name") or item.get("base") or "").lower())
-        gname = re.sub(r"[^a-z ]", "", gname).split()
-        for s in build.get("skills") or []:
-            d = s if isinstance(s, dict) else {"id": s}
+        raw = (item.get("name") or item.get("base") or "").lower()
+        if "uncut" in cls or "uncut" in raw:
+            return {"verdict": "unknown", "title": name, "lines": ["Неогранений гем — вибери в ньому скіл з білда"]}
+        g = re.sub(r"[^a-z ]", "", re.sub(r"\bsupport\b", "", raw)).split()
+        for s_ in build.get("skills") or []:
+            d = s_ if isinstance(s_, dict) else {"id": s_}
             sups = [x if isinstance(x, str) else x.get("id", "") for x in d.get("support_skills") or []]
             for gid, kind in [(d.get("id", ""), "скіл")] + [(x, "сапорт") for x in sups]:
-                if gname and _gem_id_name(gid).replace("  ", " ").split() == gname:
+                ids = _gem_id_name(gid).split()
+                if g and ids and (ids == g or ids[:len(g)] == g or g[:len(ids)] == ids):
                     a, b = _interval(d)
                     return {"verdict": "gem", "title": name,
                             "lines": [f"Є в білді ({kind}), рівні {a}–{b}" if b < 100 else f"Є в білді ({kind}), з {a} рівня"]}
-        return {"verdict": "no", "title": name, "lines": ["Цього гема немає в білді"]}
+        return {"verdict": "unknown", "title": name, "lines": ["Не знайшов у білді (назви можуть відрізнятися)"]}
     slots = _slots_for(cls)
     if not slots:
         return {"verdict": "unknown", "title": name, "lines": [f"Не знаю, у який слот: {item.get('cls')}"]}
-    best = None
-    for g in build.get("inventory_slots") or build.get("items") or []:
-        if not isinstance(g, dict) or g.get("inventory_id") not in slots:
-            continue
-        a, b = _interval(g)
-        if level and not (a <= level <= b) and best is not None:
-            continue
-        uniq = (g.get("unique_name") or "").strip()
-        base, want = _desired(g.get("additional_text") or "")
-        score = {"slot": g.get("inventory_id"), "uniq": uniq, "base": base, "want": want,
-                 "range": (a, b)}
-        if best is None or (level and a <= level <= b):
-            best = score
-    if best is None:
-        return {"verdict": "no", "title": name, "lines": ["Білд не радить нічого для цього слота"]}
-    slot = SLOT_UA.get(best["slot"], best["slot"])
+    cands = [g for g in build.get("inventory_slots") or build.get("items") or []
+             if isinstance(g, dict) and g.get("inventory_id") in slots]
+    g = _pick(cands, item, level)
+    if g is None:
+        return {"verdict": "unknown", "title": name, "lines": ["Білд не має порад для цього слота"]}
+    slot = SLOT_UA.get(g.get("inventory_id"), g.get("inventory_id"))
+    uniq = (g.get("unique_name") or "").strip()
+    base, want = _desired(g.get("additional_text") or "")
     verdict = "ok"
-    if best["uniq"]:
-        if best["uniq"].lower() == (item.get("name") or "").lower():
+    if uniq:
+        if uniq.lower() == (item.get("name") or "").lower():
             verdict = "good"
             lines.append(f"Рекомендує автор білда: {slot}")
         else:
-            lines.append(f"Для «{slot}» автор радить унікальний «{best['uniq']}»")
-            verdict = "no" if item.get("rarity", "").lower() != "unique" else "ok"
-    if best["base"]:
-        if _words(best["base"]) & _words(item.get("base") or ""):
-            lines.append(f"База як у гайді ({best['base']})")
-        else:
-            lines.append(f"Гайд радить базу: {best['base']}")
-    if best["want"]:
-        have = [w for w in best["want"] if any(len(_words(w) & _words(m)) >= max(1, min(2, len(_words(w)))) for m in item["mods"])]
-        lines.append(f"Бажані моди: {len(have)} з {len(best['want'])}" + (f" ({', '.join(h[:28] for h in have[:3])})" if have else ""))
-        if not best["uniq"]:
-            verdict = "good" if len(have) >= max(2, (len(best["want"]) + 1) // 2) else "ok" if have else "no"
+            lines.append(f"Для «{slot}» автор радить унікальний «{uniq}»")
+    if base:
+        lines.append(f"База як у гайді ({base})" if _base_ok(base, item.get("base") or "") else f"Гайд радить базу: {base}")
+    if item.get("unidentified"):
+        lines.append("Не ідентифіковано — моди невідомі")
+    elif want:
+        def hit(w):
+            ww = _words(w)
+            if not ww:
+                return False
+            return any(len(ww & _words(m)) >= min(2, len(ww)) for m in item["mods"])
+        have = [w for w in want if hit(w)]
+        lines.append(f"Бажані моди: {len(have)} з {len(want)}" + (f" ({', '.join(h[:28] for h in have[:3])})" if have else ""))
+        strong = [w for w in have if len(_words(w)) >= 2]
+        if not uniq and len(strong) >= max(2, (len(want) + 1) // 2):
+            verdict = "good"
     if item.get("req") and level and item["req"] > level:
         lines.append(f"Одягнеш з {item['req']} рівня (зараз {level})")
     if item.get("corrupted"):
@@ -170,3 +197,6 @@ def evaluate(item, build, level=None):
     if not lines:
         lines.append(f"Слот: {slot}. Автор білда не дав порад до модів")
     return {"verdict": verdict, "title": name, "lines": lines, "slot": slot}
+
+
+__all__ = ["parse_item", "evaluate"]

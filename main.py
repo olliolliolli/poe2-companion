@@ -136,6 +136,7 @@ class Plugin:
 
     async def item_settings(self):
         st = self._item_settings()
+        st.pop("l4_backup", None)
         st["last"] = getattr(self, "last_item", None)
         st["watching"] = bool(getattr(self, "clip", None))
         st["seen_items"] = getattr(self, "seen_items", 0)
@@ -159,9 +160,8 @@ class Plugin:
     async def l4_set_state(self, bound):
         st = self._item_settings()
         st["l4"] = bool(bound)
-        if bound:
-            st["enabled"] = True
-        else:
+        st["enabled"] = bool(bound)              # без L4 буфер не читаємо (приватність)
+        if not bound:
             st.pop("l4_backup", None)
         P.save_json(os.path.join(P.DATA, "items.json"), st)
         return _ok()
@@ -201,9 +201,11 @@ class Plugin:
 
     async def _clip_loop(self):
         script = os.path.join(os.path.dirname(P.__file__), "clipwatch.py")
+        self.clip_fails = 0
         while True:
             try:
-                want = self._item_settings().get("enabled") and await _run(P.game_running)
+                st = await _run(self._item_settings)
+                want = st.get("enabled") and await _run(P.game_running)
                 proc = getattr(self, "clip", None)
                 if want and proc is None:
                     env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
@@ -216,7 +218,8 @@ class Plugin:
                     self.clip = None
             except Exception as e:  # noqa: BLE001
                 decky.logger.warning(f"сторож буфера: {e!r}")
-            await asyncio.sleep(5)
+            # падає по колу (немає :0) — рідше: 5 → 60 с
+            await asyncio.sleep(min(60, 5 * (1 + getattr(self, "clip_fails", 0))))
 
     async def _clip_read(self, proc):
         try:
@@ -229,15 +232,28 @@ class Plugin:
                 except ValueError:
                     continue
                 if "item" in msg:
-                    res = await _run(self._on_item, msg["item"])
-                    await decky.emit("p2c_item", res)
+                    try:
+                        res = await _run(self._on_item, msg["item"])
+                        await decky.emit("p2c_item", res)
+                    except Exception as e:  # noqa: BLE001
+                        decky.logger.warning(f"оцінка предмета: {e!r}")
+                elif msg.get("ready"):
+                    self.clip_fails = 0
                 elif msg.get("error"):
                     decky.logger.warning(f"сторож буфера: {msg['error']}")
         except Exception as e:  # noqa: BLE001
             decky.logger.warning(f"сторож буфера (читання): {e!r}")
         finally:
+            if proc.returncode is None:
+                try:
+                    proc.terminate()             # без сиріт: нечитаний сторож повис би на print
+                except ProcessLookupError:
+                    pass
+            else:
+                self.clip_fails = getattr(self, "clip_fails", 0) + 1
+                decky.logger.info(f"сторож буфера завершився з кодом {proc.returncode}")
             if getattr(self, "clip", None) is proc:
-                self.clip = None                 # впав — цикл перезапустить
+                self.clip = None                 # цикл перезапустить
 
     async def _main(self):
         decky.logger.info("PoE2 Companion запущено")

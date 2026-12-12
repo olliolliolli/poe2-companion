@@ -80,15 +80,19 @@ def main():
 
     print(json.dumps({"ready": True, "fixes": fixes}), flush=True)
     ev = XEvent()
+    baseline = True                              # перша відповідь — те, що вже було в буфері
+    fresh = False                                # XFixes сказав: буфер щойно змінили (навіть тим самим текстом)
+    ask()
     while True:
         if os.getppid() == 1:                    # бекенд помер — і ми
             return 0
         r, _, _ = select.select([fd], [], [], 1.5)
-        if not r and time.time() - asked > 1.5:
-            ask()                                # запасний шлях: опитування раз на ~1,5 с
+        if not fixes and not r and time.time() - asked > 1.5:
+            ask()                                # без XFixes — опитування раз на ~1,5 с
         while X.XPending(dpy):
             X.XNextEvent(dpy, ctypes.byref(ev))
             if fixes and ev.type == evb.value:   # XFixesSelectionNotify: буфер щойно змінився
+                fresh = True
                 ask()
             elif ev.type == SELECTION_NOTIFY:
                 at, af, n, after = UL(), I(), UL(), UL()
@@ -96,17 +100,17 @@ def main():
                 ok = X.XGetWindowProperty(dpy, win, prop, 0, MAX_BYTES // 4, 1, 0, ctypes.byref(at),
                                           ctypes.byref(af), ctypes.byref(n), ctypes.byref(after),
                                           ctypes.byref(data))
-                if ok != 0 or not data.value:
-                    continue
-                raw = ctypes.string_at(data.value, n.value) if af.value == 8 else b""
-                X.XFree(data)
+                raw = b""
+                if ok == 0 and data.value:
+                    raw = ctypes.string_at(data.value, n.value) if af.value == 8 else b""
+                    X.XFree(data)
                 h = hashlib.sha1(raw).hexdigest()
-                if h == last:
+                if baseline:
+                    baseline, last = False, h    # те, що вже лежало в буфері до запуску, — не нове
                     continue
-                first = last is None
-                last = h
-                if first:
-                    continue                     # те, що вже лежало в буфері до запуску, — не нове
+                if h == last and not fresh:
+                    continue
+                last, fresh = h, False
                 txt = raw.decode("utf-8", "replace").replace("\r\n", "\n")
                 if txt.startswith("Item Class:"):
                     print(json.dumps({"item": txt[:8000]}), flush=True)
