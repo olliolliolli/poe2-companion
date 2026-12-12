@@ -145,4 +145,5 @@ EN = {
     "Не страшно для білда: ": "Harmless for your build: ",
     "Для твого білда: ": "For your build: ",
     "Залежить від білда: ": "Depends on the build: ",
+    "релізів на GitHub не знайдено": "no releases found on GitHub",
 }

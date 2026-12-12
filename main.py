@@ -486,6 +486,22 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.warning(f"міграція назви фільтра: {e!r}")
 
+    def _version(self):
+        v = getattr(decky, "DECKY_PLUGIN_VERSION", None)
+        if v:
+            return str(v)
+        pj = os.path.join(getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.abspath(__file__))), "package.json")
+        return str((P.load_json(pj, {}) or {}).get("version") or "0")
+
+    async def check_update(self):
+        """Кнопка «Перевірити оновлення»: найсвіжіший реліз на GitHub проти встановленої версії."""
+        try:
+            cur = await _run(self._version)
+            rel = await _run(P.latest_release)
+            return _ok(current=cur, newer=P.ver_tuple(rel["version"]) > P.ver_tuple(cur), **rel)
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
     async def set_lang(self, lang):
         """Мова інтерфейсу Steam із фронтенду: uk — українська, решта — англійська. Зберігаємо для фонових тостів."""
         code = I18N.set_lang(lang)

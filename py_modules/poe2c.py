@@ -16,6 +16,7 @@ import ssl
 import tempfile
 import time
 import zipfile
+import hashlib
 import urllib.parse
 import urllib.request
 
@@ -119,6 +120,38 @@ def http_get(url, limit=MAX_FILTER, timeout=20, accept=None):
     if len(data) > limit:
         raise RuntimeError(_t("файл завеликий"))
     return data
+
+
+REPO = "olliolliolli/poe2-companion"
+RE_VTAG = re.compile(r"^v(\d+(?:\.\d+)*)-b(\d+)$")
+
+
+def ver_tuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:3]) or (0,)
+
+
+def latest_release():
+    """Найсвіжіший версійний реліз плагіна (теги vX.Y.Z-bN): {version, build, url, sha256}."""
+    data = json.loads(http_get(f"https://api.github.com/repos/{REPO}/releases?per_page=20", limit=4 << 20,
+                               accept="application/vnd.github+json"))
+    best = None
+    for r in data if isinstance(data, list) else []:
+        m = RE_VTAG.match(r.get("tag_name") or "")
+        if not m or r.get("draft"):
+            continue
+        asset = next((a for a in r.get("assets") or [] if a.get("name") == "PoE2-Companion.zip"), None)
+        if not asset:
+            continue
+        key = (ver_tuple(m.group(1)), int(m.group(2)))
+        if best is None or key > best[0]:
+            best = (key, m.group(1), int(m.group(2)), asset)
+    if not best:
+        raise RuntimeError(_t("релізів на GitHub не знайдено"))
+    _k, version, build, asset = best
+    url = asset.get("browser_download_url") or ""
+    digest = str(asset.get("digest") or "")
+    sha = digest.split(":", 1)[1] if digest.startswith("sha256:") else hashlib.sha256(http_get(url, limit=32 << 20)).hexdigest()
+    return {"version": version, "build": build, "url": url, "sha256": sha}
 
 
 def _https(url):

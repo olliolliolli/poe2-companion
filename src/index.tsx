@@ -228,6 +228,47 @@ const primary: React.CSSProperties = {
 const btn: React.CSSProperties = { ...dark, width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
 const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? t("весь час") : x[1] >= 100 ? t("з {a} рівня", { a: x[0] }) : t("рівні {a}–{b}", { a: x[0], b: x[1] }));
 
+type PlugUpd = { current: string; version: string; build: number; url: string; sha256: string; newer: boolean };
+const checkUpdate = callable<[], Res<PlugUpd>>("check_update");
+
+/** Перевірка оновлень: найсвіжіший реліз на GitHub; якщо новіший — стандартне вікно встановлення Decky. */
+function UpdateButton() {
+  const [busy, setBusy] = useState(false);
+  const [upd, setUpd] = useState<PlugUpd | null>(null);
+  const install = (u: PlugUpd) =>
+    (window as any).DeckyBackend?.call("utilities/install_plugin", u.url, "PoE2 Companion", u.version, u.sha256, 2);
+  const check = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await checkUpdate();
+      if (!r.ok) {
+        toast("PoE2 Companion", t("Не вдалося перевірити оновлення: {e}", { e: r.error }));
+        return;
+      }
+      setUpd(r);
+      if (r.newer) install(r);
+      else toast("PoE2 Companion", t("У тебе найновіша версія {v}", { v: r.current }));
+    } catch (e) {
+      toast("PoE2 Companion", String((e as any)?.message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <PanelSectionRow>
+      <FButton style={{ ...btn, marginTop: 14, ...(upd?.newer ? primary : {}) }} onClick={() => (upd?.newer ? install(upd) : check())}>
+        {busy
+          ? t("Перевіряю…")
+          : upd?.newer
+            ? t("Оновити до {v}", { v: upd.version })
+            : t("Перевірити оновлення")}
+        {upd && !upd.newer && <span style={muted}> {t("· найновіша")}</span>}
+      </FButton>
+    </PanelSectionRow>
+  );
+}
+
 type Opt = { data: string; label: string };
 
 /** Вікно вибору у стилі плагіна (стандартний Dropdown Steam не перефарбовується — меню відкривається в іншому вікні). */
@@ -510,6 +551,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           {t("Строгість: старт ліги 0–1, мапи 2–3, далі 4+.")}{!st.docs && t(" Спершу запусти PoE2.")}
         </div>
       </PanelSectionRow>
+      <UpdateButton />
       <PanelSectionRow>
         <FButton
           style={{

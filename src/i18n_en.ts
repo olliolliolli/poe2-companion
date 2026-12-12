@@ -209,6 +209,12 @@ const EN: Record<string, string> = {
   "Останній вейстоун": "Last waystone",
   "Білд: {b}": "Build: {b}",
   "Ще жодного предмета. Наведи на предмет у грі й натисни L4.": "No items yet. Point at an item in game and press L4.",
+  "Не вдалося перевірити оновлення: {e}": "Could not check for updates: {e}",
+  "У тебе найновіша версія {v}": "You have the latest version {v}",
+  "Перевіряю…": "Checking…",
+  "Оновити до {v}": "Update to {v}",
+  "Перевірити оновлення": "Check for updates",
+  "· найновіша": "· latest",
 };
 
 export default EN;
