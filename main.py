@@ -6,7 +6,6 @@
 """
 import asyncio
 import os
-import shutil
 import sys
 
 import decky
@@ -140,6 +139,5 @@ class Plugin:
         pass
 
     async def _uninstall(self):
-        # кеш і налаштування плагіна; фільтр Decky.filter і білди в теці гри лишаються — вони твої
-        for d in (P.CACHE, P.DATA):
-            shutil.rmtree(d, ignore_errors=True)
+        # Decky кличе це й при ОНОВЛЕННІ плагіна — налаштування (який фільтр, білди з сайтів) не чіпаємо
+        pass

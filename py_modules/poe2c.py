@@ -319,16 +319,59 @@ def finish_pending(docs=None):
     return "done" if r == "switched" else ""
 
 
+def filter_header(path):
+    """VERSION / TYPE / STYLE із заголовка файлу NeverSink (якщо налаштування плагіна загублено)."""
+    out = {}
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            head = f.read(2048)
+    except OSError:
+        return out
+    for k in ("VERSION", "TYPE", "STYLE"):
+        m = re.search(rf"^#\s*{k}:\s*(\S+)", head, re.M)
+        if m:
+            out[k.lower()] = m.group(1).strip()
+    return out
+
+
+def recover_state(docs):
+    """Немає filter.json, але гра вибрала фільтр NeverSink, — відновити стан із заголовка файлу."""
+    fpath = os.path.join(DATA, "filter.json")
+    if not docs or (load_json(fpath, {}) or {}).get("name"):
+        return
+    sel = game_filter(docs)["selected"]
+    p = os.path.join(docs, sel)
+    if not sel.lower().startswith("neversink's filter 2 - ") or not os.path.isfile(p):
+        return
+    h = filter_header(p)
+    style = (h.get("style") or "DEFAULT").upper()
+    style = style if style in STYLES else "DEFAULT"
+    if h.get("type") not in STRICTNESS:
+        return
+    name = ns_name(h["type"], style)
+    if (name + ".filter").lower() != sel.lower():
+        return
+    st = load_json(fpath, {}) or {}
+    st.update(tag=h.get("version") or "", strictness=h["type"], style=style, t=int(time.time()), path=p, name=name)
+    save_json(fpath, st)
+
+
 def migrate_filter_name(docs=None):
     """Одноразово (0.4): Decky.filter → назва NeverSink; гра перемикається, коли закрита."""
     docs = docs or locate()["docs"]
     fpath = os.path.join(DATA, "filter.json")
     st = load_json(fpath, {}) or {}
-    if not docs or st.get("name") or not st.get("strictness"):
+    old = os.path.join(docs, FILTER_NAME + ".filter") if docs else ""
+    if not docs or st.get("name") or not os.path.isfile(old):
         return ""
-    old = os.path.join(docs, FILTER_NAME + ".filter")
-    if not os.path.isfile(old):
-        return ""
+    if not st.get("strictness"):
+        # 0.1–0.3 стирали свої налаштування при оновленні (Decky кличе _uninstall) — беремо з файлу
+        h = filter_header(old)
+        style = (h.get("style") or "DEFAULT").upper()
+        if h.get("type") not in STRICTNESS:
+            return ""
+        st.update(strictness=h["type"], style=style if style in STYLES else "DEFAULT",
+                  tag=h.get("version") or st.get("tag") or "")
     name = ns_name(st["strictness"], st.get("style") or "DEFAULT")
     if game_running():
         return "later"
@@ -423,6 +466,7 @@ def filter_status(docs=None):
     switched = ""
     if docs and not game_running():
         try:
+            recover_state(docs)
             m = migrate_filter_name(docs)
             f = finish_pending(docs)
             switched = m if m and m not in ("later", "renamed") else ("done" if f == "done" else "")

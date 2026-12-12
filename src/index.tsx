@@ -221,10 +221,10 @@ function H({ children, top = 10 }: { children: any; top?: number }) {
 // ------------------------------------------------------------------ вкладка «Фільтр»
 
 const STRICT_UA: Record<string, string> = {
-  "0-SOFT": "0 · М'який (початок ліги)",
+  "0-SOFT": "0 · М'який",
   "1-REGULAR": "1 · Звичайний",
   "2-SEMI-STRICT": "2 · Напівстрогий",
-  "3-STRICT": "3 · Строгий (мапи)",
+  "3-STRICT": "3 · Строгий",
   "4-VERY-STRICT": "4 · Дуже строгий",
   "5-UBER-STRICT": "5 · Убер",
   "6-UBER-PLUS-STRICT": "6 · Убер+",
@@ -341,12 +341,12 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
         </Card>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field label="Строгість" childrenContainerWidth="max" bottomSeparator="none">
+        <Field label="Строгість" childrenLayout="below" childrenContainerWidth="max" bottomSeparator="none">
           <Dropdown selectedOption={strict} rgOptions={strictOpts} onChange={(o) => setChoice({ strict: o.data })} />
         </Field>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field label="Стиль" childrenContainerWidth="max" bottomSeparator="none">
+        <Field label="Стиль" childrenLayout="below" childrenContainerWidth="max" bottomSeparator="none">
           <Dropdown selectedOption={style} rgOptions={styleOpts} onChange={(o) => setChoice({ style: o.data })} />
         </Field>
       </PanelSectionRow>
