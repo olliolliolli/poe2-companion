@@ -87,22 +87,58 @@ const openWeb = (url: string) => {
 
 // ------------------------------------------------------------------ стилі
 
-const ACCENT = "#c8a25a";              // золото PoE
+// Палітра PoE2: темний камінь, багряно-червоні акценти, золото заголовків, кістяний текст
+const GOLD = "#d4ad62";
+const RED = "#b3221c";
+const RED_HI = "#e0362c";
+const BONE = "#e8dcc4";
+const WARN = "#e8a33a";
+const GOOD = "#8fca7a";
+const SERIF = "Fontin, 'Fontin SmallCaps', 'Trajan Pro', Georgia, 'Times New Roman', serif";
 const card: React.CSSProperties = {
-  background: "rgba(200,162,90,0.08)",
-  border: "1px solid rgba(200,162,90,0.25)",
-  borderRadius: "10px",
+  background: "linear-gradient(180deg, rgba(46,14,12,0.92), rgba(15,10,9,0.92))",
+  border: "1px solid rgba(150,32,26,0.65)",
+  boxShadow: "inset 0 0 18px rgba(0,0,0,0.65), 0 0 6px rgba(120,16,12,0.25)",
+  borderRadius: "3px",
   padding: "10px 12px",
   margin: "4px 0",
   fontSize: "13px",
   lineHeight: 1.35,
+  color: BONE,
 };
-const muted: React.CSSProperties = { color: "#9aa3ad", fontSize: "12px" };
-const btn: React.CSSProperties = { width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
+const muted: React.CSSProperties = { color: "#a39684", fontSize: "12px" };
+const dark: React.CSSProperties = {
+  background: "linear-gradient(180deg, #2b1411, #160b0a)",
+  border: "1px solid #5a1d18",
+  borderRadius: "3px",
+  color: BONE,
+};
+const primary: React.CSSProperties = {
+  background: `linear-gradient(180deg, ${RED}, #6a0e0b)`,
+  border: `1px solid ${RED_HI}`,
+  borderRadius: "3px",
+  color: "#f6e7c9",
+  fontWeight: 700,
+  textShadow: "0 1px 2px #000",
+  letterSpacing: "0.3px",
+};
+const btn: React.CSSProperties = { ...dark, width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
 const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? "весь час" : x[1] >= 100 ? `з ${x[0]} рівня` : `рівні ${x[0]}–${x[1]}`);
 
 function Card({ children, style }: { children: any; style?: React.CSSProperties }) {
   return <div style={{ ...card, ...style }}>{children}</div>;
+}
+
+/** Заголовок розділу: золото з червоним орнаментом під ним. */
+function H({ children, top = 10 }: { children: any; top?: number }) {
+  return (
+    <div style={{ marginTop: top, width: "100%" }}>
+      <div style={{ fontFamily: SERIF, color: GOLD, fontSize: 13, fontWeight: 700, letterSpacing: "1.2px", textTransform: "uppercase", textShadow: "0 1px 3px #000" }}>
+        {children}
+      </div>
+      <div style={{ height: 1, marginTop: 3, background: `linear-gradient(90deg, ${RED_HI}, rgba(179,34,28,0.35) 60%, transparent)` }} />
+    </div>
+  );
 }
 
 // ------------------------------------------------------------------ вкладка «Фільтр»
@@ -142,11 +178,11 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontWeight: 700, color: ACCENT }}>Лут-фільтр NeverSink</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, letterSpacing: "0.8px" }}>Лут-фільтр NeverSink</div>
           {f.installed ? (
             <div>
               Встановлено {f.tag} · {STRICT_UA[f.strictness || ""] || f.strictness} · {f.style === "DEFAULT" ? "стандартний стиль" : f.style}
-              {f.update && <div style={{ color: "#ffcf5a", marginTop: 4 }}>Є новіша версія {f.latest} — натисни «Оновити»</div>}
+              {f.update && <div style={{ color: WARN, marginTop: 4 }}>Є новіша версія {f.latest} — натисни «Оновити»</div>}
             </div>
           ) : (
             <div style={muted}>Ще не встановлено. Найновіша версія: {f.latest || "—"}</div>
@@ -172,7 +208,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
         </Field>
       </PanelSectionRow>
       <PanelSectionRow>
-        <FButton style={{ ...btn, background: ACCENT, color: "#111", fontWeight: 700 }} disabled={busy || !st.docs} onClick={install}>
+        <FButton style={{ ...btn, ...primary }} disabled={busy || !st.docs} onClick={install}>
           {busy ? "Завантажую…" : f.installed ? (f.update ? "Оновити фільтр" : "Встановити вибраний") : "Встановити фільтр"}
         </FButton>
       </PanelSectionRow>
@@ -209,17 +245,18 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
   };
   return (
     <ModalRoot closeModal={closeModal}>
-      <Focusable style={{ maxHeight: "70vh", overflowY: "auto", paddingRight: 6 }}>
+      <Focusable style={{ maxHeight: "70vh", overflowY: "auto", paddingRight: 6, color: BONE, background: "radial-gradient(ellipse at top, rgba(150,22,18,0.18), transparent 60%)" }}>
         {!plan ? (
           <div>Читаю…</div>
         ) : (
           <>
-            <div style={{ fontSize: 20, fontWeight: 700, color: ACCENT }}>{plan.name || file}</div>
+            <div style={{ fontFamily: SERIF, fontSize: 22, fontWeight: 700, color: GOLD, textShadow: "0 0 8px rgba(224,54,44,0.45)" }}>{plan.name || file}</div>
+            <div style={{ height: 1, margin: "4px 0 6px", background: `linear-gradient(90deg, ${RED_HI}, transparent)` }} />
             <div style={muted}>
               {[plan.class, plan.author && `автор ${plan.author}`, `${plan.passives_total} пасивок`].filter(Boolean).join(" · ")}
             </div>
             {plan.description && <Card style={{ whiteSpace: "pre-wrap" }}>{plan.description}</Card>}
-            {plan.skills.length > 0 && <div style={{ fontWeight: 700, marginTop: 10 }}>Геми</div>}
+            {plan.skills.length > 0 && <H top={10}>Геми</H>}
             {plan.skills.map((s, i) => (
               <Focusable key={i} onActivate={() => undefined} style={card}>
                 <div>
@@ -229,7 +266,7 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
                 {s.note && <div style={{ marginTop: 3 }}>{s.note}</div>}
               </Focusable>
             ))}
-            {plan.passive_stages.length > 0 && <div style={{ fontWeight: 700, marginTop: 10 }}>Пасивки за етапами</div>}
+            {plan.passive_stages.length > 0 && <H top={10}>Пасивки за етапами</H>}
             {plan.passive_stages.map((p, i) => (
               <div key={i} style={{ ...muted, fontSize: 13 }}>
                 {lv(p.lv)}: {p.count}
@@ -241,7 +278,7 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
                 {n.note}
               </Focusable>
             ))}
-            {plan.gear.length > 0 && <div style={{ fontWeight: 700, marginTop: 10 }}>Спорядження</div>}
+            {plan.gear.length > 0 && <H top={10}>Спорядження</H>}
             {plan.gear.map((g, i) => (
               <Focusable key={i} onActivate={() => undefined} style={card}>
                 <b>{g.slot}</b> {g.unique && <span style={{ color: "#d9853b" }}>{g.unique}</span>} <span style={muted}>· {lv(g.lv)}</span>
@@ -253,14 +290,14 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
             </div>
             <Focusable style={{ display: "flex", gap: 8, marginTop: 10 }}>
               {plan.link && (
-                <FButton style={{ flex: 1 }} onClick={() => openWeb(plan.link)}>
+                <FButton style={{ ...dark, flex: 1 }} onClick={() => openWeb(plan.link)}>
                   Гайд автора
                 </FButton>
               )}
-              <FButton style={{ flex: 1 }} onClick={del}>
+              <FButton style={{ ...dark, flex: 1, borderColor: RED_HI }} onClick={del}>
                 Видалити
               </FButton>
-              <FButton style={{ flex: 1 }} onClick={() => closeModal?.()}>
+              <FButton style={{ ...primary, flex: 1 }} onClick={() => closeModal?.()}>
                 Закрити
               </FButton>
             </Focusable>
@@ -296,7 +333,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
   return (
     <>
       <PanelSectionRow>
-        <div style={{ fontWeight: 700, color: ACCENT, marginTop: 4 }}>Білди в грі ({st.builds.length})</div>
+        <H top={4}>Білди в грі ({st.builds.length})</H>
       </PanelSectionRow>
       {st.builds.length === 0 && (
         <PanelSectionRow>
@@ -313,7 +350,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
       ))}
       {dl.filter((d) => !have.has(d.name)).length > 0 && (
         <PanelSectionRow>
-          <div style={{ fontWeight: 700, marginTop: 10 }}>Нові файли в Downloads</div>
+          <H top={10}>Нові файли в Downloads</H>
         </PanelSectionRow>
       )}
       {dl
@@ -326,7 +363,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           </PanelSectionRow>
         ))}
       <PanelSectionRow>
-        <div style={{ fontWeight: 700, marginTop: 10 }}>Де брати білди</div>
+        <H top={10}>Де брати білди</H>
       </PanelSectionRow>
       {SITES.map((s) => (
         <PanelSectionRow key={s.name}>
@@ -398,18 +435,18 @@ function CampaignTab() {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontWeight: 700, color: ACCENT }}>{c.zone || "Зона невідома"}</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, fontSize: 15, color: GOLD }}>{c.zone || "Зона невідома"}</div>
           <div>
             {c.area_level ? `Рівень зони ${c.area_level}` : ""}
             {c.char ? ` · ${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? `, рівень ${c.level}` : ""}` : ""}
           </div>
-          {xp && <div style={{ color: xp.ok ? "#7fd18b" : "#ffcf5a", marginTop: 4 }}>{xp.text}</div>}
+          {xp && <div style={{ color: xp.ok ? GOOD : WARN, marginTop: 4 }}>{xp.text}</div>}
           <div style={{ ...muted, marginTop: 4 }}>Смертей за останній час у журналі: {c.deaths ?? 0}</div>
         </Card>
       </PanelSectionRow>
       {(c.whispers?.length ?? 0) > 0 && (
         <PanelSectionRow>
-          <div style={{ fontWeight: 700, marginTop: 8 }}>Шепоти</div>
+          <H top={8}>Шепоти</H>
         </PanelSectionRow>
       )}
       {c.whispers?.slice().reverse().map((w, i) => (
@@ -425,7 +462,7 @@ function CampaignTab() {
       <PanelSectionRow>
         <Focusable style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
           {[["/hideout", "Сховище"], ["/kingsmarch", "Kingsmarch"], ["/exit", "До вибору героя"]].map(([cmd, label]) => (
-            <FButton key={cmd} style={{ flex: "1 1 45%", minWidth: 0, padding: "6px" }} onClick={() => copy(cmd)}>
+            <FButton key={cmd} style={{ ...dark, flex: "1 1 45%", minWidth: 0, padding: "6px" }} onClick={() => copy(cmd)}>
               {label}
             </FButton>
           ))}
@@ -453,7 +490,7 @@ function PricesTab() {
     <>
       <PanelSectionRow>
         <Card>
-          <div style={{ fontWeight: 700, color: ACCENT }}>{p.league}</div>
+          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{p.league}</div>
           {div && <div>1 Divine ≈ {div} Exalted</div>}
           <div style={muted}>Ціни в {p.primary}, джерело poe.ninja</div>
         </Card>
@@ -465,7 +502,7 @@ function PricesTab() {
             <span>
               {l.value >= 10 ? Math.round(l.value) : l.value.toFixed(2)}
               {l.change != null && (
-                <span style={{ color: l.change >= 0 ? "#7fd18b" : "#ff7a7a", marginLeft: 6, fontSize: 11 }}>
+                <span style={{ color: l.change >= 0 ? GOOD : RED_HI, marginLeft: 6, fontSize: 11 }}>
                   {l.change >= 0 ? "+" : ""}
                   {Math.round(l.change)}%
                 </span>
@@ -507,7 +544,10 @@ function Content() {
     setTabState(t);
   };
   return (
-    <div ref={rootRef}>
+    <div
+      ref={rootRef}
+      style={{ background: "radial-gradient(ellipse at top, rgba(150,22,18,0.22), transparent 55%)", color: BONE }}
+    >
       <PanelSection>
         <PanelSectionRow>
           <Focusable style={{ display: "flex", gap: 4 }}>
@@ -516,13 +556,12 @@ function Content() {
                 key={id}
                 onClick={() => setTab(id)}
                 style={{
+                  ...(tab === id ? primary : dark),
                   flex: 1,
                   minWidth: 0,
                   padding: "6px 2px",
                   fontSize: 12,
-                  background: tab === id ? ACCENT : undefined,
-                  color: tab === id ? "#111" : undefined,
-                  fontWeight: tab === id ? 700 : 400,
+                  fontFamily: SERIF,
                 }}
               >
                 {label}
@@ -532,7 +571,7 @@ function Content() {
         </PanelSectionRow>
         {error && (
           <PanelSectionRow>
-            <div style={{ color: "#ff7a7a" }}>{error}</div>
+            <div style={{ color: RED_HI }}>{error}</div>
           </PanelSectionRow>
         )}
         {!st && !error && (
@@ -568,16 +607,17 @@ export default definePlugin(() => ({
           width: 30,
           height: 30,
           borderRadius: 9,
-          background: "linear-gradient(135deg,#6b4a1e,#c8a25a)",
-          boxShadow: "0 0 12px rgba(200,162,90,0.55)",
+          background: "linear-gradient(135deg,#2a0504,#c0261d)",
+          border: "1px solid #e0362c",
+          boxShadow: "0 0 12px rgba(224,54,44,0.6)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
         }}
       >
-        <FaSkull size={15} color="#fff" />
+        <FaSkull size={15} color="#f6e7c9" />
       </div>
-      <div style={{ fontWeight: 700 }}>PoE2 Companion</div>
+      <div style={{ fontWeight: 700, fontFamily: SERIF, color: GOLD, letterSpacing: "0.6px" }}>PoE2 Companion</div>
     </div>
   ),
   content: <Content />,
