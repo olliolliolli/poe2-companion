@@ -158,7 +158,7 @@ const openWeb = (url: string) => {
 // ------------------------------------------------------------------ логотип і банер (малюнки користувача, assets/)
 
 /** Іконка для списку плагінів Decky. */
-const LogoP = () => <img src={iconUrl} width="100%" height="100%" style={{ borderRadius: "18%", display: "block" }} />;
+const LogoP = () => <img src={iconUrl} style={{ width: "1em", height: "1em", borderRadius: "18%", display: "block" }} />;
 
 /** Значок у заголовку. */
 const LogoBadge = () => (
@@ -450,6 +450,26 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           Строгість: на початку ліги 0–1, на мапах 2–3, далі 4+. Плагін тримає один файл NeverSink — попередній варіант замінюється, гра перемикається на новий.
           {!st.docs && " Спершу один раз запусти PoE2."}
         </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton
+          style={{
+            ...btn,
+            marginTop: 14,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            background: "linear-gradient(180deg, #3a1a0e, #1a0b08)",
+            border: `1px solid ${GOLD}`,
+            boxShadow: "inset 0 0 10px rgba(0,0,0,0.6), 0 0 6px rgba(212,173,98,0.25)",
+          }}
+          onClick={() => Navigation.NavigateToExternalWeb("https://buymeacoffee.com/darthrev1")}
+        >
+          <span style={{ fontSize: 16 }}>☕</span>
+          <span style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>Buy Me a Coffee</span>
+          <span style={muted}>· підтримати автора</span>
+        </FButton>
       </PanelSectionRow>
     </>
   );
