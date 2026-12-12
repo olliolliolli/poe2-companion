@@ -18,15 +18,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Кеш завантажень PoB2 і tessdata
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/poe2c-build
-          key: poe2c-build-${{ hashFiles('tools/fetch_pob.sh') }}
-      - name: PoB2 без GUI і модель OCR (tools/fetch_pob.sh)
-        run: bash tools/fetch_pob.sh
-      - name: luajit для інтеграційного тесту PoB
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq luajit
       - name: Перевірки (pyflakes, автотести)
         run: |
           python3 -m pip install -q pyflakes
