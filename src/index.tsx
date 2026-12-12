@@ -13,7 +13,6 @@ import {
 } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FaSkull } from "react-icons/fa";
 import { FButton } from "./fbutton";
 import { useGamepadScroll } from "./scroll";
 
@@ -153,6 +152,38 @@ const err = (r: { ok: false; error: string }) => toast("PoE2 Companion", r.error
 const openWeb = (url: string) => {
   Navigation.NavigateToExternalWeb(url);
 };
+
+// ------------------------------------------------------------------ логотип: готична «P» (власний малюнок, не знак GGG)
+
+const P_PATH = "M4.5 3 L10 5 L19 5 C24.5 5 26.8 8.3 26.8 11.8 C26.8 15.8 23.8 19.2 18.5 19.2 L14.5 19.2 L14.5 24.2 L18.5 28 L5.5 28 L9.5 24.2 L9.5 8.5 Z M14.5 8.4 L14.5 15.8 L18 15.8 C20.6 15.8 21.9 14 21.9 12.1 C21.9 10.1 20.6 8.4 18 8.4 Z";
+
+/** Одноколірна «P» для списку плагінів Decky — колір бере з теми Steam. */
+const LogoP = () => (
+  <svg width="1em" height="1em" viewBox="0 0 32 32" fill="currentColor">
+    <path fillRule="evenodd" d={P_PATH} />
+  </svg>
+);
+
+/** Значок у заголовку: камінь, багряна рамка, золота «P» з червоним ромбом. */
+const LogoBadge = () => (
+  <svg width={30} height={30} viewBox="0 0 32 32" style={{ flex: "0 0 auto", filter: "drop-shadow(0 0 5px rgba(224,54,44,0.55))" }}>
+    <defs>
+      <linearGradient id="p2cSt" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#3a0d0a" />
+        <stop offset="1" stopColor="#120807" />
+      </linearGradient>
+      <linearGradient id="p2cGd" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#f6e7c9" />
+        <stop offset=".5" stopColor="#d4ad62" />
+        <stop offset="1" stopColor="#8a6a2e" />
+      </linearGradient>
+    </defs>
+    <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="4" fill="url(#p2cSt)" stroke="#e0362c" strokeWidth="1.2" />
+    <rect x="2.4" y="2.4" width="27.2" height="27.2" rx="2.6" fill="none" stroke="#8a6a2e" strokeWidth="0.45" />
+    <path fill="url(#p2cGd)" fillRule="evenodd" d={P_PATH} />
+    <path fill="#e0362c" d="M12 10 L13.1 12.4 L12 14.8 L10.9 12.4 Z" />
+  </svg>
+);
 
 // ------------------------------------------------------------------ стилі
 
@@ -1530,26 +1561,12 @@ export default definePlugin(() => {
   name: "PoE2 Companion",
   titleView: (
     <div className={staticClasses.Title} style={{ display: "flex", alignItems: "center", gap: "10px", paddingTop: 0 }}>
-      <div
-        style={{
-          width: 30,
-          height: 30,
-          borderRadius: 9,
-          background: "linear-gradient(135deg,#2a0504,#c0261d)",
-          border: "1px solid #e0362c",
-          boxShadow: "0 0 12px rgba(224,54,44,0.6)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <FaSkull size={15} color="#f6e7c9" />
-      </div>
+      <LogoBadge />
       <div style={{ fontWeight: 700, fontFamily: SERIF, color: GOLD, letterSpacing: "0.6px" }}>PoE2 Companion</div>
     </div>
   ),
   content: <Content />,
-  icon: <FaSkull />,
+  icon: <LogoP />,
   onDismount() {
     window.clearInterval(watchTimer);
     watchTimer = 0;
