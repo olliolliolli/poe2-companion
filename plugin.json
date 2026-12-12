@@ -6,6 +6,6 @@
   "publish": {
     "tags": ["path of exile 2", "loot filter", "builds"],
     "description": "Path of Exile 2 без виходу з гри: лут-фільтри NeverSink, білди для вбудованого Build Planner, стан походу з журналу гри, ціни poe.ninja. Неофіційний, не пов'язаний із GGG.",
-    "image": ""
+    "image": "https://raw.githubusercontent.com/olliolliolli/poe2-companion/main/assets/store.jpg"
   }
 }
