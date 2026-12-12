@@ -363,10 +363,11 @@ def price_rare(item, league):
     if not vals:
         return {"ok": True, "text": "Ціни у незнайомій валюті", "url": url, "total": total}
     lo, hi = _pct(vals, 0.2), _pct(vals, 0.5)
+    ex_value = lo
     detail = (f"найдешевші схожі з миттєвим викупом · {total} у продажу" if len(vals) >= 3
               else f"мало даних ({total} у продажу)")
     return {"ok": True, "text": "від " + fmt_ex(lo, hi, rates), "detail": detail, "url": url, "total": total,
-            "mods_used": len(used)}
+            "mods_used": len(used), "ex": round(ex_value, 2)}
 
 
 def price_unique(item, league):
@@ -390,7 +391,8 @@ def price_unique(item, league):
     h = max(hits, key=lambda x: int(x.get("listingCount") or 0))
     ch = (h.get("sparkLine") or {}).get("totalChange")
     detail = f"{int(h.get('listingCount') or 0)} у продажу" + (f" · {ch:+.0f}% за 7 дн." if isinstance(ch, (int, float)) else "")
-    return {"ok": True, "text": fmt_ex(min(vals), max(vals), rates), "detail": detail, "source": "poe.ninja"}
+    return {"ok": True, "text": fmt_ex(min(vals), max(vals), rates), "detail": detail, "source": "poe.ninja",
+            "ex": round(min(vals), 2)}
 
 
 def price_stack(item, league):
@@ -407,7 +409,8 @@ def price_stack(item, league):
         m, _mul = _in_ex(d)
         for iid, nm in names.items():
             if nm == name and iid in m:
-                return {"ok": True, "text": fmt_ex(m[iid], m[iid], rates), "detail": "за штуку · poe.ninja", "source": "poe.ninja"}
+                return {"ok": True, "text": fmt_ex(m[iid], m[iid], rates), "detail": "за штуку · poe.ninja", "source": "poe.ninja",
+                        "ex": round(m[iid], 3)}
     return {"ok": True, "text": "Немає на poe.ninja"}
 
 

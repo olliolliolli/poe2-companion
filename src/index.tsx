@@ -36,8 +36,12 @@ type Plan = {
 };
 type Gem = { name: string; supports: string[]; from: number; to: number };
 type Tracker = { build: string; level: number; now: Gem[]; soon: Gem[]; gear: { slot: string; unique: string; hint: string }[]; notes: string[] };
+type Guide = { act: number; tips: string[]; rewards: string[] };
+type MapSum = { maps: number; avg_s: number | null; per_hour: number | null; deaths: number; loot_ex: number;
+  last: { name: string; level: number; dur: number | null; deaths: number; open: boolean }[] };
 type Client = {
-  found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; tracker?: Tracker | null; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
+  found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; tracker?: Tracker | null;
+  guide?: Guide | null; maps?: MapSum | null; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
 };
 type Prices = { league: string; primary: string; rates: Record<string, number>; t?: number; lines: { id: string; name: string; value: number; change: number | null }[] };
@@ -802,6 +806,40 @@ function NowCard() {
           {(c.deaths ?? 0) > 0 && <div style={{ ...muted, marginTop: 4 }}>Смертей за сесію: {c.deaths}</div>}
         </Card>
       </PanelSectionRow>
+      {c.guide && (
+        <PanelSectionRow>
+          <Card>
+            <div style={{ color: GOLD, fontWeight: 700 }}>Акт {c.guide.act} · {c.zone}</div>
+            {c.guide.tips.map((t, i) => (
+              <div key={i} style={{ marginTop: 2 }}>
+                • {t}
+              </div>
+            ))}
+            {c.guide.rewards.length > 0 && (
+              <div style={{ marginTop: 4, color: GOOD }}>Нагорода: {c.guide.rewards.join(" · ")}</div>
+            )}
+          </Card>
+        </PanelSectionRow>
+      )}
+      {c.maps && c.maps.maps > 0 && (
+        <PanelSectionRow>
+          <Card>
+            <div style={{ color: GOLD, fontWeight: 700 }}>Мапи за сесію: {c.maps.maps}</div>
+            <div>
+              {c.maps.avg_s ? `Середній час ${Math.round(c.maps.avg_s / 60)} хв` : ""}
+              {c.maps.per_hour ? ` · ${c.maps.per_hour} мап/год` : ""}
+              {c.maps.deaths ? ` · смертей ${c.maps.deaths}` : ""}
+            </div>
+            {c.maps.loot_ex > 0 && <div style={{ color: GOOD }}>Оцінений лут (L4): ~{c.maps.loot_ex} ex</div>}
+            {c.maps.last.map((m, i) => (
+              <div key={i} style={{ ...muted, marginTop: 2 }}>
+                {m.name} ({m.level}) · {m.open ? "триває" : m.dur ? `${Math.round(m.dur / 60)} хв` : "—"}
+                {m.deaths ? ` · ☠ ${m.deaths}` : ""}
+              </div>
+            ))}
+          </Card>
+        </PanelSectionRow>
+      )}
       {c.tracker && <TrackerCard t={c.tracker} />}
     </>
   );
@@ -952,7 +990,9 @@ function PricesTab() {
 
 // ------------------------------------------------------------------ вкладка «Предмети»
 
-type ItemRes = { verdict: "good" | "ok" | "no" | "gem" | "unknown"; title: string; lines: string[]; slot?: string; build?: string; t?: number };
+type ItemRes = { verdict: "good" | "ok" | "no" | "gem" | "unknown"; title: string; lines: string[]; slot?: string; build?: string; t?: number; kind?: string };
+const MAP_VERDICT: Record<string, string> = { good: "✅ Безпечна мапа", ok: "🟡 Обережно", no: "⛔ Небезпечна мапа" };
+const verdictOf = (r: ItemRes) => (r.kind === "waystone" ? MAP_VERDICT[r.verdict] : VERDICT[r.verdict]) ?? r.verdict;
 type PriceRes = { ok: boolean; title?: string; text: string; detail?: string; url?: string; total?: number; source?: string; wait?: number };
 type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
 const setPriceCheck = callable<[boolean], Res<{ price: boolean }>>("set_price_check");
@@ -1173,7 +1213,7 @@ function ItemsTab() {
           <PanelSectionRow>
             <Card>
               <div style={{ fontWeight: 700 }}>
-                {VERDICT[last.verdict] ?? last.verdict}: {last.title}
+                {verdictOf(last)}: {last.title}
               </div>
               {last.lines.map((x, i) => (
                 <div key={i} style={{ marginTop: 2 }}>
@@ -1306,6 +1346,7 @@ function Content() {
 let stageTimer = 0;
 let lastChar = "";
 let lastLevel = 0;
+let lastZone = "";
 let latestSeen = "";
 let lastStage = "";
 
@@ -1325,6 +1366,13 @@ function stageWatch() {
       if (n && lastStage && n !== lastStage)
         toast(`Рівень ${r.level}: новий етап білда`, `Дерево пасивок → Build Planner → «${n}»`);
       if (n) lastStage = n;
+      // нова зона кампанії — коротка підказка поверх гри
+      const z = r.zone || "";
+      if (z && z !== lastZone && r.guide && !r.town) {
+        const g = r.guide;
+        toast(`Акт ${g.act} · ${z}`, [...g.tips.slice(0, 2), ...(g.rewards.length ? [`Нагорода: ${g.rewards.join(", ")}`] : [])].join(" · "));
+      }
+      if (z) lastZone = z;
       // новий гем за білдом саме на цьому рівні
       const lv = r.level ?? 0;
       if (lv && lastLevel && lv > lastLevel) {
@@ -1339,7 +1387,7 @@ function stageWatch() {
 }
 
 const onItem = (r: ItemRes) =>
-  toaster.toast({ title: `${VERDICT[r.verdict] ?? ""}: ${r.title}`, body: r.lines.slice(0, 3).join(" · "), duration: 7000 });
+  toaster.toast({ title: `${verdictOf(r)}: ${r.title}`, body: r.lines.slice(0, 3).join(" · "), duration: 7000 });
 const onPrice = (r: PriceRes) =>
   toaster.toast({ title: `💰 ${r.title ?? ""}: ${r.text}`, body: r.detail ?? (r.ok ? "" : "Ціну не визначено"), duration: 7000 });
 

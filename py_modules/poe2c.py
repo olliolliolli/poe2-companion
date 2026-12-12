@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 APPID = "2694490"
-UA = "PoE2-Companion-Decky/0.6 (+https://github.com/olliolliolli/poe2-companion)"
+UA = "PoE2-Companion-Decky/0.7 (+https://github.com/olliolliolli/poe2-companion)"
 HOME = os.path.expanduser("~")
 DATA = os.path.join(HOME, ".config", "poe2companion")
 CACHE = os.path.join(HOME, ".cache", "poe2companion")
@@ -1136,6 +1136,78 @@ def build_now(level, cls=None, docs=None, ahead=6):
                 notes.append(plain(p["additional_text"])[:140])
     return {"build": name, "level": level, "now": now[:12], "soon": sorted(soon, key=lambda x: x["from"])[:8],
             "gear": gear[:12], "notes": notes[:6]}
+
+
+RE_TS = re.compile(r"^(\d{4})/(\d\d)/(\d\d) (\d\d):(\d\d):(\d\d)")
+
+
+def _ts(line):
+    m = RE_TS.match(line)
+    if not m:
+        return None
+    return time.mktime(tuple(int(x) for x in m.groups()) + (0, 0, -1))
+
+
+def map_runs(lines, char=None):
+    """Забіги мап сесії з журналу. «Generating level N area "Map…"» — нова мапа (повернення порталом
+    рядок не пише). Забіг триває до наступної мапи або виходу з мап у кампанію; останній — відкритий."""
+    runs, cur, who = [], None, None
+    for ln in lines:
+        t = _ts(ln)
+        m = RE_GEN.search(ln)
+        if m:
+            area, lvl = m.group("area"), int(m.group("lvl"))
+            is_map = area.lower().startswith("map") and not RE_TOWN.search(area)
+            if is_map:
+                if cur and cur["end"] is None:
+                    cur["end"] = t
+                cur = {"area": area, "name": None, "level": lvl, "start": t, "end": None, "deaths": 0}
+                runs.append(cur)
+            elif cur and cur["end"] is None and not RE_TOWN.search(area):
+                cur["end"] = t                         # пішов у кампанію / іншу активність
+            continue
+        if cur and cur["name"] is None and cur["end"] is None:
+            for rz in RE_ZONE:
+                z = rz.search(ln)
+                if z and z.group("zone") not in IGNORE_ZONES and not RE_ACT.match(z.group("zone")):
+                    cur["name"] = z.group("zone")
+                    break
+        mm = RE_LEVEL.search(ln)
+        if mm:
+            who = who or mm.group("char")
+        d = RE_DEATH.search(ln)
+        if d and cur and cur["end"] is None and (not (char or who) or d.group("char") == (char or who)):
+            cur["deaths"] += 1
+    return [{"area": r["area"], "name": r["name"] or r["area"], "level": r["level"], "start": r["start"],
+             "end": r["end"], "dur": int(r["end"] - r["start"]) if r["end"] and r["start"] else None,
+             "deaths": r["deaths"], "open": r["end"] is None} for r in runs]
+
+
+def map_summary(runs, prices=()):
+    """Підсумок сесії: к-сть мап, середній час, мап/год, смерті, оцінений лут (ціни L4 під час мап, ex)."""
+    done = [r for r in runs if r["dur"]]
+    total_t = sum(r["dur"] for r in done)
+    loot = 0.0
+    for t, ex in prices:
+        if any(r["start"] and t >= r["start"] and t <= (r["end"] or time.time()) + 120 for r in runs):
+            loot += ex
+    return {"maps": len(runs), "avg_s": int(total_t / len(done)) if done else None,
+            "per_hour": round(len(done) / (total_t / 3600), 1) if total_t > 600 else None,
+            "deaths": sum(r["deaths"] for r in runs), "loot_ex": round(loot, 1),
+            "last": runs[-5:][::-1]}
+
+
+_CAMPAIGN = {}
+
+
+def zone_guide(zone):
+    """Підказка кампанії для зони: {act, tips[], rewards[]} або None."""
+    if not zone:
+        return None
+    if not _CAMPAIGN:
+        _CAMPAIGN.update(load_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), "campaign.json"), {}) or {})
+    g = _CAMPAIGN.get(zone) or _CAMPAIGN.get(re.sub(r"\s*\((Past|Present)\)$", "", zone))
+    return g if isinstance(g, dict) else None
 
 
 def session_lines(lines):
