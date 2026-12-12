@@ -158,12 +158,32 @@ const openWeb = (url: string) => {
 
 // ------------------------------------------------------------------ логотип і банер (малюнки користувача, assets/)
 
-/** Іконка для списку плагінів Decky. */
-const LogoP = () => <img src={iconUrl} style={{ width: "1em", height: "1em", borderRadius: "18%", display: "block" }} />;
+/** Кнопка плагіна в списку Decky: широке лого на всю кнопку. Назву, яку Decky ставить поруч, ховаємо — вона є на лого.
+ *  Чіпаємо лише рядок усередині кнопки (button > div > [іконка, назва]), щоб не зачепити інші місця, де Decky показує іконку. */
+const LogoP = () => (
+  <img
+    src={titleUrl}
+    alt="PoE2 Companion"
+    ref={(el) => {
+      const row = el?.parentElement;
+      if (!el || !row || row.parentElement?.tagName !== "BUTTON") return;
+      for (const c of Array.from(row.children)) if (c !== el) (c as HTMLElement).style.display = "none";
+      row.style.justifyContent = "center";
+      (row.parentElement as HTMLElement).style.padding = "4px 8px";
+    }}
+    style={{ width: "100%", maxWidth: 200, height: "auto", display: "block" }}
+  />
+);
 
-/** Заголовок плагіна: широке лого «PoE2 Companion» замість значка й тексту (не переноситься у два рядки). */
+/** Заголовок усередині плагіна: квадратна іконка + назва в один рядок. */
 const LogoTitle = () => (
-  <img src={titleUrl} alt="PoE2 Companion" style={{ width: "100%", maxWidth: 172, height: "auto", display: "block", filter: "drop-shadow(0 0 6px rgba(224,54,44,0.35))" }} />
+  <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+    <img
+      src={iconUrl}
+      style={{ width: 28, height: 28, flex: "0 0 auto", borderRadius: 6, border: "1px solid #e0362c", boxShadow: "0 0 8px rgba(224,54,44,0.55)" }}
+    />
+    <div style={{ fontWeight: 700, fontFamily: SERIF, color: GOLD, fontSize: 18, whiteSpace: "nowrap", letterSpacing: "0.3px" }}>PoE2 Companion</div>
+  </div>
 );
 
 // ------------------------------------------------------------------ стилі
