@@ -61,6 +61,13 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    async def mark_checked(self, link):
+        try:
+            await _run(P.mark_checked, str(link)[:300])
+            return _ok()
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
     async def import_build(self, url):
         try:
             return _ok(build=await _run(P.import_build_url, url))
