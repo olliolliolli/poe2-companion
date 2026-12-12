@@ -309,6 +309,10 @@ class Plugin:
         st.setdefault("price", True)
         st["watching"] = bool(getattr(self, "clip", None))
         st["seen_items"] = getattr(self, "seen_items", 0)
+        pob = getattr(self, "pob", None)
+        st["r3_state"] = {"pads": len(getattr(self, "r3_fds", {}) or {}),
+                          "pob": "ready" if pob is not None and pob.ready else ("off" if pob is None else "wait"),
+                          "last": getattr(self, "r3_last", None)}
         return _ok(**st)
 
     async def set_item_compare(self, on):
@@ -358,9 +362,18 @@ class Plugin:
                         continue
                     self.r3_fds[path] = fd
                     loop.add_reader(fd, self._r3_read, path)
+                    decky.logger.info(f"R3: слухаю {path}")
+                if want and not pads and not getattr(self, "r3_nopad_logged", False):
+                    self.r3_nopad_logged = True
+                    decky.logger.info("R3: віртуальний пад Steam не знайдено")
             except Exception as e:  # noqa: BLE001
                 decky.logger.warning(f"R3: {e!r}")
             await asyncio.sleep(3)
+
+    def _r3_note(self, msg):
+        """Останній крок R3 — у журнал і в стан для вкладки «Предмети» (діагностика без SSH)."""
+        self.r3_last = {"t": int(time.time()), "msg": msg}
+        decky.logger.info(f"R3: {msg}")
 
     async def _pob_start(self):
         try:
@@ -391,12 +404,15 @@ class Plugin:
             data = os.read(fd, R3.EVENT.size * 64)
         except BlockingIOError:
             return
-        except OSError:
+        except OSError as e:
+            decky.logger.info(f"R3: {path} закрито ({e!r})")
             self._r3_close(path)                       # пад зник (гру закрили) — цикл знайде новий
             return
         if not data:
             self._r3_close(path)
             return
+        if R3.presses(data):
+            self._r3_note("натиснуто")
         if R3.presses(data) and not getattr(self, "r3_busy", False) and time.time() - getattr(self, "r3_t", 0) > 1.0:
             self.r3_t = time.time()
             self.r3_busy = True
@@ -405,6 +421,9 @@ class Plugin:
     async def _r3_shot(self, path):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
         env["DISPLAY"] = ":0"
+        # плагін — служба Decky без сесійного оточення: без XDG_RUNTIME_DIR gamescopectl не бачить сокет gamescope
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        env.setdefault("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0")
         try:
             os.remove(path)
         except OSError:
@@ -424,24 +443,31 @@ class Plugin:
     async def _r3_handle(self):
         shot = f"/tmp/p2c_r3_{os.getpid()}.png"
         try:
-            if await _run(self._focused_app) != int(P.APPID):
+            focus = await _run(self._focused_app)
+            if focus != int(P.APPID):
+                self._r3_note(f"гра не на екрані ({focus})")
                 return
             tess = self._tessdir()
             if not tess:
-                decky.logger.warning("R3: нема bin/tessdata/eng.traineddata")
+                self._r3_note("нема bin/tessdata/eng.traineddata")
                 return
             await asyncio.sleep(0.7)                   # тултіп порівняння з'являється з анімацією
+            t0 = time.time()
             if not await self._r3_shot(shot):
+                self._r3_note("знімок не вдався")
                 return
             res = await _run(TO.analyze, shot, tess)
             if not res:
+                self._r3_note(f"на кадрі нема порівняння (знімок+OCR {time.time() - t0:.1f} с)")
                 return                                 # на кадрі нема порівняння (R3 перемикає режими гри)
+            self._r3_note(f"розпізнано за {time.time() - t0:.1f} с: {res['item'].splitlines()[1:2]}")
             out = await self._r3_compare(res)
+            self._r3_note(f"результат: {out.get('verdict')} {out.get('lines', [])[:2]}")
             out["t"] = int(time.time())
             self.last_item = out
             await self._r3_show(out)
         except Exception as e:  # noqa: BLE001
-            decky.logger.warning(f"R3: {e!r}")
+            self._r3_note(f"помилка {e!r}")
         finally:
             self.r3_busy = False
             try:
