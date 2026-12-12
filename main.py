@@ -117,7 +117,7 @@ class Plugin:
             if not await _run(P.game_running):
                 return _ok(found=True, running=False)
             lines = await _run(P.tail_lines, P.client_source(loc["client"]))
-            st = await _run(P.parse_client, P.session_lines(lines))
+            st = P.with_last_char(await _run(P.parse_client, P.session_lines(lines)))
             st["stage"] = await _run(P.stage_for, st.get("level"), loc["docs"], st.get("cls"))
             st["tracker"] = await _run(P.build_now, st.get("level"), st.get("cls"), loc["docs"])
             st["guide"] = P.zone_guide(st.get("zone"))

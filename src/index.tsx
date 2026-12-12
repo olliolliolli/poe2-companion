@@ -35,13 +35,14 @@ type Plan = {
   passives_total: number;
 };
 type Gem = { name: string; supports: string[]; from: number; to: number };
-type Tracker = { build: string; level: number; now: Gem[]; soon: Gem[]; gear: { slot: string; unique: string; hint: string }[]; notes: string[] };
+type Tracker = { build: string; level: number; now: Gem[]; soon: Gem[]; gear: { slot: string; unique: string; hint: string }[]; notes: string[];
+  approx?: boolean; all?: { name: string; supports: string[] }[] };
 type Guide = { act: number; tips: string[]; rewards: string[] };
-type MapSum = { maps: number; avg_s: number | null; per_hour: number | null; deaths: number; loot_ex: number;
+type MapSum = { maps: number; avg_s: number | null; per_hour: number | null; deaths: number; checked_n: number; checked_ex: number;
   last: { name: string; level: number; dur: number | null; deaths: number; open: boolean }[] };
 type Client = {
   found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; tracker?: Tracker | null;
-  guide?: Guide | null; maps?: MapSum | null; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
+  guide?: Guide | null; maps?: MapSum | null; level_guess?: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
 };
 type Prices = { league: string; primary: string; rates: Record<string, number>; t?: number; lines: { id: string; name: string; value: number; change: number | null }[] };
@@ -830,7 +831,11 @@ function NowCard() {
               {c.maps.per_hour ? ` · ${c.maps.per_hour} мап/год` : ""}
               {c.maps.deaths ? ` · смертей ${c.maps.deaths}` : ""}
             </div>
-            {c.maps.loot_ex > 0 && <div style={{ color: GOOD }}>Оцінений лут (L4): ~{c.maps.loot_ex} ex</div>}
+            {c.maps.checked_n > 0 && (
+              <div style={{ color: GOOD }}>
+                Перевірено L4 під час мап: {c.maps.checked_n} шт., ~{c.maps.checked_ex} ex
+              </div>
+            )}
             {c.maps.last.map((m, i) => (
               <div key={i} style={{ ...muted, marginTop: 2 }}>
                 {m.name} ({m.level}) · {m.open ? "триває" : m.dur ? `${Math.round(m.dur / 60)} хв` : "—"}
@@ -840,15 +845,15 @@ function NowCard() {
           </Card>
         </PanelSectionRow>
       )}
-      {c.tracker && <TrackerCard t={c.tracker} />}
+      {c.tracker && <TrackerCard t={c.tracker} levelGuess={c.level_guess} />}
     </>
   );
 }
 
 /** Трекер білда: що потрібно саме зараз і що відкриється найближчими рівнями. */
-function TrackerCard({ t }: { t: Tracker }) {
+function TrackerCard({ t, levelGuess }: { t: Tracker; levelGuess?: boolean }) {
   const gem = (g: Gem) => (
-    <div key={g.name + g.from} style={{ marginTop: 3 }}>
+    <div key={g.name + g.from + g.to} style={{ marginTop: 3 }}>
       <b>{g.name}</b>
       {g.supports.length > 0 && <span style={muted}> + {g.supports.join(", ")}</span>}
     </div>
@@ -856,11 +861,24 @@ function TrackerCard({ t }: { t: Tracker }) {
   return (
     <>
       <PanelSectionRow>
-        <H top={10}>Трекер білда · рівень {t.level}</H>
+        <H top={10}>Трекер білда · рівень {t.level}{levelGuess ? " (останній відомий)" : ""}</H>
       </PanelSectionRow>
       <PanelSectionRow>
         <Card>
-          <div style={muted}>За білдом «{t.build}»</div>
+          <div style={muted}>
+            За білдом «{t.build}»{t.approx ? " · без розкладу за рівнями (повний білд)" : ""}
+          </div>
+          {t.approx && (t.all ?? []).length > 0 && (
+            <>
+              <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>Геми білда</div>
+              {(t.all ?? []).map((g, i) => (
+                <div key={i} style={{ marginTop: 3 }}>
+                  <b>{g.name}</b>
+                  {g.supports.length > 0 && <span style={muted}> + {g.supports.join(", ")}</span>}
+                </div>
+              ))}
+            </>
+          )}
           {t.now.length > 0 && (
             <>
               <div style={{ color: GOLD, marginTop: 6, fontWeight: 700 }}>Геми зараз</div>
@@ -870,8 +888,8 @@ function TrackerCard({ t }: { t: Tracker }) {
           {t.soon.length > 0 && (
             <>
               <div style={{ color: GOLD, marginTop: 8, fontWeight: 700 }}>Скоро</div>
-              {t.soon.map((g) => (
-                <div key={g.name + g.from} style={{ marginTop: 3 }}>
+              {t.soon.map((g, i) => (
+                <div key={i} style={{ marginTop: 3 }}>
                   <span style={{ color: WARN }}>з {g.from} рів.:</span> <b>{g.name}</b>
                   {g.supports.length > 0 && <span style={muted}> + {g.supports.join(", ")}</span>}
                 </div>
@@ -1346,7 +1364,14 @@ function Content() {
 let stageTimer = 0;
 let lastChar = "";
 let lastLevel = 0;
-let lastZone = "";
+let lastNow = new Set<string>();
+const seenZones: Set<string> = (() => {
+  try {
+    return new Set<string>(JSON.parse(localStorage.getItem("p2c_zones") || "[]"));
+  } catch {
+    return new Set<string>();
+  }
+})();
 let latestSeen = "";
 let lastStage = "";
 
@@ -1357,10 +1382,12 @@ function stageWatch() {
         lastStage = "";
         return;
       }
-      if ((r.char || "") !== lastChar) {
-        lastChar = r.char || "";                // інший персонаж — без хибного тосту «новий етап»
+      const ch = r.char || "";
+      if (ch && ch !== lastChar) {
+        lastChar = ch;                          // інший персонаж — без хибних тостів
         lastStage = "";
         lastLevel = 0;
+        lastNow = new Set();
       }
       const n = r.stage?.name || "";
       if (n && lastStage && n !== lastStage)
@@ -1368,20 +1395,28 @@ function stageWatch() {
       if (n) lastStage = n;
       // нова зона кампанії — коротка підказка поверх гри
       const z = r.zone || "";
-      if (z && z !== lastZone && r.guide && !r.town) {
+      const zkey = `${ch || lastChar}|${z}`;
+      if (z && r.guide && !r.town && !seenZones.has(zkey)) {
+        seenZones.add(zkey);
+        try {
+          localStorage.setItem("p2c_zones", JSON.stringify([...seenZones].slice(-400)));
+        } catch {
+          /* без збереження — лише до перезапуску */
+        }
         const g = r.guide;
         toast(`Акт ${g.act} · ${z}`, [...g.tips.slice(0, 2), ...(g.rewards.length ? [`Нагорода: ${g.rewards.join(", ")}`] : [])].join(" · "));
       }
-      if (z) lastZone = z;
       // новий гем за білдом саме на цьому рівні
       const lv = r.level ?? 0;
-      if (lv && lastLevel && lv > lastLevel) {
-        const fresh = (r.tracker?.now ?? []).filter((g) => g.from > lastLevel && g.from <= lv);
+      const nowArr = r.tracker && !r.tracker.approx ? r.tracker.now : [];
+      if (lv && lastLevel && lv > lastLevel && lastNow.size && !r.level_guess) {
+        const fresh = nowArr.filter((g) => !lastNow.has(g.name));
         if (fresh.length)
           toast(`Рівень ${lv}: візьми ${fresh.map((g) => g.name).join(", ")}`,
             fresh.map((g) => (g.supports.length ? `${g.name} + ${g.supports.join(", ")}` : g.name)).join(" · "));
       }
       if (lv) lastLevel = lv;
+      if (nowArr.length) lastNow = new Set(nowArr.map((g) => g.name));
     })
     .catch(() => undefined);
 }

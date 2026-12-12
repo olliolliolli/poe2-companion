@@ -65,5 +65,45 @@ class Campaign(unittest.TestCase):
         self.assertIsNotNone(P.zone_guide("Utzaal (Past)"))
 
 
+class ReviewFixes(unittest.TestCase):
+    def setUp(self):
+        import json
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        P.set_home(self.tmp)
+        self.docs = os.path.join(self.tmp, "docs")
+        os.makedirs(os.path.join(self.docs, "BuildPlanner"))
+        link = "https://mobalytics.gg/poe-2/builds/t"
+        a = {"name": "Lvl 1-23 - T", "ascendancy": "Duelist1", "link": link,
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemIntimidate", "level_interval": [6, 100]},
+                        {"id": "Metadata/Items/Gem/PlayerDefault1HSword"}]}
+        b = {"name": "Lvl 23-46 - T", "ascendancy": "Duelist1", "link": link,
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemCyclone", "level_interval": [22, 100]}]}
+        P.save_build(json.dumps(a), "Lvl 1-23 - T", self.docs)
+        P.save_build(json.dumps(b), "Lvl 23-46 - T", self.docs)
+
+    def test_next_stage_gems_in_soon(self):
+        t = P.build_now(18, "Duelist", self.docs)
+        self.assertIn("Cyclone", [g["name"] for g in t["soon"]])
+        self.assertNotIn("Player Default1 HSword", [g["name"] for g in t["now"]])
+        t22 = P.build_now(22, "Duelist", self.docs)
+        self.assertIn("Cyclone", [g["name"] for g in t22["now"]])
+
+    def test_ascendancy_name_as_class(self):
+        self.assertIsNotNone(P.build_now(18, "Master at Arms", self.docs))
+
+    def test_last_char_memory(self):
+        P.with_last_char({"char": "Olli", "cls": "Duelist", "level": 30})
+        st = P.with_last_char({"char": None, "cls": None, "level": None})
+        self.assertEqual((st["char"], st["level"], st.get("level_guess")), ("Olli", 30, True))
+
+    def test_unidentified_and_poison(self):
+        it = IT.parse_item("Item Class: Waystones\nRarity: Rare\nX\nWaystone (Tier 15)\n--------\nItem Level: 80\n--------\nUnidentified\n")
+        self.assertEqual(WS.evaluate(it, MELEE)["verdict"], "ok")
+        p = IT.parse_item("Item Class: Waystones\nRarity: Magic\nWaystone (Tier 5)\n--------\nItem Level: 60\n--------\n"
+                          "Monsters have 30% chance to Poison on Hit\n")
+        self.assertTrue(any("отрута" in x and "Для твого білда" in x for x in WS.evaluate(p, CASTER)["lines"]))
+
+
 if __name__ == "__main__":
     unittest.main()

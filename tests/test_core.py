@@ -601,16 +601,17 @@ class CoreTests(unittest.TestCase):
             '2026/12/12 20:01:01 1 a [DEBUG Client 1] [SCENE] Set Source [Bluff]',
             '2026/12/12 20:03:00 1 a [INFO Client 1] : Olli has been slain.',
             '2026/12/12 20:06:00 1 a [DEBUG Client 1] Generating level 70 area "HideoutFelled" with seed 3',
+            '2026/12/12 20:06:01 1 a [DEBUG Client 1] [SCENE] Set Source [Felled Hideout]',
             '2026/12/12 20:07:00 1 a [DEBUG Client 1] Generating level 71 area "MapWetlands" with seed 4',
             '2026/12/12 20:07:01 1 a [DEBUG Client 1] [SCENE] Set Source [Wetlands]',
         ]
         runs = P.map_runs(L, "Olli")
         self.assertEqual([r["name"] for r in runs], ["Bluff", "Wetlands"])
-        self.assertEqual((runs[0]["dur"], runs[0]["deaths"]), (360, 1))
+        self.assertEqual((runs[0]["dur"], runs[0]["deaths"]), (301, 1))      # без часу в схованці
         self.assertTrue(runs[1]["open"])
         t0 = P._ts(L[2])
         sm = P.map_summary(runs, [(t0 + 60, 5.0), (t0 - 3600, 99.0)])
-        self.assertEqual((sm["maps"], sm["avg_s"], sm["deaths"], sm["loot_ex"]), (2, 360, 1, 5.0))
+        self.assertEqual((sm["maps"], sm["avg_s"], sm["deaths"], sm["checked_n"], sm["checked_ex"]), (2, 301, 1, 1, 5.0))
 
 
 if __name__ == "__main__":

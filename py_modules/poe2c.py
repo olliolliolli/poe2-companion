@@ -559,6 +559,7 @@ def gem_name(gid):
     """Metadata/Items/Gems/SkillGemEarthquake → Earthquake; SupportGemFastForward → Fast Forward."""
     g = str(gid).rsplit("/", 1)[-1]
     g = re.sub(r"^(SkillGem|SupportGem|Support|SkillGem_)", "", g)
+    g = re.sub(r"^Ascendancy", "", g)
     g = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", g).replace("_", " ").strip()
     g = re.sub(r"(?<=\w) (Of|The|And|To|In|On)(?= )", lambda m: " " + m.group(1).lower(), g)   # Herald of Blood
     g = re.sub(r" (Two|Three)$", lambda m: {" Two": " II", " Three": " III"}[m.group(0)], g)      # Ice Bite II
@@ -1055,6 +1056,16 @@ def client_source(client):
 RE_STAGE = re.compile(r"(?i)\bLvl\s*(\d+)\s*-\s*(\d+)")
 
 
+def base_class(cls):
+    """«Master at Arms» → «duelist»: у журналі після асцендансі може стояти її назва."""
+    c = str(cls or "").lower()
+    for k, v in ASCENDANCY.items():
+        if v.lower() == c:
+            m = re.match(r"[A-Za-z]+", k)
+            return m.group(0).lower() if m else c
+    return c
+
+
 def stage_for(level, docs=None, cls=None):
     """Етап білда в BuildPlanner під рівень персонажа: «Lvl 23-46 - …» (Mobalytics) або «Endgame» після 65.
     cls — клас персонажа з журналу (Witch, Duelist…): білди іншого класу пропускаємо."""
@@ -1063,7 +1074,7 @@ def stage_for(level, docs=None, cls=None):
     best, exact = None, None
     for b in list_builds(docs):
         base = re.match(r"[A-Za-z]+", b.get("asc") or "")
-        if cls and base and base.group(0).lower() != str(cls).lower():
+        if cls and base and base.group(0).lower() != base_class(cls):
             continue
         n = b.get("name") or ""
         m = RE_STAGE.search(n)
@@ -1077,46 +1088,79 @@ def stage_for(level, docs=None, cls=None):
     return exact or best
 
 
-SLOT_UA = {"Weapon1": "Зброя", "Weapon2": "Друга рука", "Offhand1": "Друга рука", "Offhand2": "Друга рука",
+SLOT_UA = {"Weapon1": "Зброя", "Weapon2": "Зброя (2-й набір)", "Offhand1": "Друга рука", "Offhand2": "Друга рука (2-й набір)",
            "Helm1": "Шолом", "BodyArmour1": "Броня", "Gloves1": "Рукавиці", "Boots1": "Чоботи", "Amulet1": "Амулет",
            "Ring1": "Кільце", "Ring2": "Кільце 2", "Belt1": "Пояс", "Flask1": "Фласка", "Charm1": "Чарм"}
 
 
 def _build_for(level, docs, cls):
-    """(дані білда, назва) — етап під рівень свого класу, інакше найсвіжіший білд цього класу."""
+    """(дані, назва, файл, етапний?) — етап під рівень свого класу, інакше найсвіжіший білд цього класу."""
     st = stage_for(level, docs, cls)
-    cand = [st["file"]] if st else []
-    if not cand:
+    if st:
+        f, staged = st["file"], True
+    else:
+        f, staged = None, False
         for b in list_builds(docs):
             base = (b.get("base") or "").lower()
-            if not cls or not base or base == str(cls).lower():
-                cand.append(b["file"])
+            if not cls or not base or base == base_class(cls):
+                f = b["file"]
                 break
-    if not cand:
-        return None, ""
-    data = load_json(os.path.join(builds_dir(docs), cand[0]), None)
-    return (data if isinstance(data, dict) else None), os.path.splitext(cand[0])[0]
+    if not f:
+        return None, "", "", False
+    data = load_json(os.path.join(builds_dir(docs), f), None)
+    return (data if isinstance(data, dict) else None), os.path.splitext(f)[0], f, staged
+
+
+def _series(docs, file):
+    """Інші етапи того самого білда (той самий link) — Mobalytics кладе кожен етап окремим файлом."""
+    allb = list_builds(docs)
+    link = next((b.get("link") for b in allb if b["file"] == file), None)
+    return [b["file"] for b in allb if link and b.get("link") == link and b["file"] != file]
+
+
+def _gem(d):
+    return {"name": gem_name(d.get("id", "")),
+            "supports": [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]}
 
 
 def build_now(level, cls=None, docs=None, ahead=6):
-    """Трекер білда «що потрібно зараз»: геми (з сапортами), що відкриється найближчими рівнями,
-    поради до спорядження для цього рівня, нотатки до пасивок."""
+    """Трекер білда «що потрібно зараз»: геми (з сапортами), що відкриється найближчими рівнями
+    (з усіх етапів того самого білда), поради до спорядження для рівня, нотатки до пасивок."""
     if not level:
         return None
     docs = docs or locate()["docs"]
-    data, name = _build_for(level, docs, cls)
+    data, name, file, staged = _build_for(level, docs, cls)
     if not data:
         return None
-    now, soon = [], []
-    for s in data.get("skills") or []:
-        d = s if isinstance(s, dict) else {"id": s}
+    skills = [s if isinstance(s, dict) else {"id": s} for s in data.get("skills") or []]
+    skills = [d for d in skills if not str(d.get("id", "")).rsplit("/", 1)[-1].startswith("PlayerDefault")]
+    timed = any(isinstance(d.get("level_interval"), (list, int, float)) for d in skills)
+    if not staged and not timed:
+        # повний білд без розкладу за рівнями (напр. експорт poe.ninja) — без «зараз/скоро» і без тостів
+        return {"build": name, "level": level, "approx": True, "now": [], "soon": [],
+                "all": [_gem(d) for d in skills][:12], "gear": [], "notes": []}
+    now, soon, seen = [], [], set()
+    for d in skills:
         a, b = _interval(d)
-        sups = [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]
-        e = {"name": gem_name(d.get("id", "")), "supports": sups, "from": a, "to": b}
+        e = dict(_gem(d), **{"from": a, "to": b})
         if a <= level <= b:
             now.append(e)
+            seen.add(e["name"])
         elif level < a <= level + ahead:
             soon.append(e)
+            seen.add(e["name"])
+    for f in _series(docs, file):
+        d2 = load_json(os.path.join(builds_dir(docs), f), None) or {}
+        for s in d2.get("skills") or []:
+            d = s if isinstance(s, dict) else {"id": s}
+            if str(d.get("id", "")).rsplit("/", 1)[-1].startswith("PlayerDefault"):
+                continue
+            a, b = _interval(d)
+            e = dict(_gem(d), **{"from": a, "to": b})
+            if e["name"] in seen or a <= 1 or a > level + ahead:
+                continue
+            (now if a <= level <= b else soon).append(e)
+            seen.add(e["name"])
     gear = []
     for g in data.get("inventory_slots") or data.get("items") or []:
         if not isinstance(g, dict):
@@ -1129,13 +1173,31 @@ def build_now(level, cls=None, docs=None, ahead=6):
         gear.append({"slot": SLOT_UA.get(g.get("inventory_id"), g.get("inventory_id") or ""),
                      "unique": g.get("unique_name") or "", "hint": first[:60]})
     notes = []
-    for p in data.get("passives") or []:
-        if isinstance(p, dict) and p.get("additional_text"):
-            a, b = _interval(p)
+    for p_ in data.get("passives") or []:
+        if isinstance(p_, dict) and p_.get("additional_text"):
+            a, b = _interval(p_)
             if a <= level <= b or level < a <= level + ahead:
-                notes.append(plain(p["additional_text"])[:140])
-    return {"build": name, "level": level, "now": now[:12], "soon": sorted(soon, key=lambda x: x["from"])[:8],
+                notes.append(plain(p_["additional_text"])[:140])
+    return {"build": name, "level": level, "now": now[:14], "soon": sorted(soon, key=lambda x: x["from"])[:8],
             "gear": gear[:12], "notes": notes[:6]}
+
+
+LASTC = "last_char.json"
+
+
+def with_last_char(st):
+    """Рівень видно в журналі лише на підвищенні — запам'ятовуємо останнього персонажа між сесіями."""
+    path = os.path.join(DATA, LASTC)
+    if st.get("char") and st.get("level"):
+        cur = {"char": st["char"], "cls": st.get("cls"), "level": st["level"]}
+        if load_json(path, {}) != cur:
+            save_json(path, cur)
+    elif not st.get("level"):
+        k = load_json(path, {}) or {}
+        if k.get("level") and (not st.get("char") or st.get("char") == k.get("char")):
+            st.update(char=st.get("char") or k["char"], cls=st.get("cls") or k.get("cls"), level=k["level"],
+                      level_guess=True)
+    return st
 
 
 RE_TS = re.compile(r"^(\d{4})/(\d\d)/(\d\d) (\d\d):(\d\d):(\d\d)")
@@ -1148,9 +1210,10 @@ def _ts(line):
     return time.mktime(tuple(int(x) for x in m.groups()) + (0, 0, -1))
 
 
-def map_runs(lines, char=None):
-    """Забіги мап сесії з журналу. «Generating level N area "Map…"» — нова мапа (повернення порталом
-    рядок не пише). Забіг триває до наступної мапи або виходу з мап у кампанію; останній — відкритий."""
+def map_runs(lines, char=None, now=None):
+    """Забіги мап сесії. Новий забіг — «Generating level N area "Map…"»; кінець — нова мапа або перехід
+    у кампанію (G1_…). Час рахуємо лише всередині мапи: сцена з назвою мапи — «в мапі», інша — «поза»
+    (схованка, повернення порталом рядка Generating не пише)."""
     runs, cur, who = [], None, None
     for ln in lines:
         t = _ts(ln)
@@ -1158,43 +1221,56 @@ def map_runs(lines, char=None):
         if m:
             area, lvl = m.group("area"), int(m.group("lvl"))
             is_map = area.lower().startswith("map") and not RE_TOWN.search(area)
-            if is_map:
-                if cur and cur["end"] is None:
-                    cur["end"] = t
-                cur = {"area": area, "name": None, "level": lvl, "start": t, "end": None, "deaths": 0}
-                runs.append(cur)
-            elif cur and cur["end"] is None and not RE_TOWN.search(area):
-                cur["end"] = t                         # пішов у кампанію / іншу активність
+            if is_map or re.match(r"^G\d+_", area):
+                if cur and not cur["closed"]:
+                    if cur["in_since"] and t:
+                        cur["in_t"] += t - cur["in_since"]
+                    cur["in_since"], cur["closed"] = None, True
+                cur = None
+                if is_map:
+                    cur = {"area": area, "name": None, "level": lvl, "start": t, "in_t": 0.0, "in_since": t,
+                           "deaths": 0, "closed": False}
+                    runs.append(cur)
             continue
-        if cur and cur["name"] is None and cur["end"] is None:
-            for rz in RE_ZONE:
-                z = rz.search(ln)
-                if z and z.group("zone") not in IGNORE_ZONES and not RE_ACT.match(z.group("zone")):
-                    cur["name"] = z.group("zone")
-                    break
+        for rz in RE_ZONE:
+            z = rz.search(ln)
+            if z and z.group("zone") not in IGNORE_ZONES and not RE_ACT.match(z.group("zone")):
+                if cur and not cur["closed"]:
+                    zone = z.group("zone")
+                    if cur["name"] is None:
+                        cur["name"] = zone
+                    if zone == cur["name"]:
+                        if not cur["in_since"]:
+                            cur["in_since"] = t
+                    elif cur["in_since"] and t:
+                        cur["in_t"] += t - cur["in_since"]
+                        cur["in_since"] = None
+                break
         mm = RE_LEVEL.search(ln)
         if mm:
             who = who or mm.group("char")
         d = RE_DEATH.search(ln)
-        if d and cur and cur["end"] is None and (not (char or who) or d.group("char") == (char or who)):
+        if d and cur and not cur["closed"] and (not (char or who) or d.group("char") == (char or who)):
             cur["deaths"] += 1
-    return [{"area": r["area"], "name": r["name"] or r["area"], "level": r["level"], "start": r["start"],
-             "end": r["end"], "dur": int(r["end"] - r["start"]) if r["end"] and r["start"] else None,
-             "deaths": r["deaths"], "open": r["end"] is None} for r in runs]
+    now = now or time.time()
+    out = []
+    for r in runs:
+        tin = r["in_t"] + ((now - r["in_since"]) if (not r["closed"] and r["in_since"]) else 0)
+        out.append({"area": r["area"], "name": r["name"] or r["area"], "level": r["level"], "start": r["start"],
+                    "dur": int(tin) if tin else None, "deaths": r["deaths"], "open": not r["closed"]})
+    return out
 
 
 def map_summary(runs, prices=()):
     """Підсумок сесії: к-сть мап, середній час, мап/год, смерті, оцінений лут (ціни L4 під час мап, ex)."""
-    done = [r for r in runs if r["dur"]]
+    done = [r for r in runs if r["dur"] and not r["open"]]
     total_t = sum(r["dur"] for r in done)
-    loot = 0.0
-    for t, ex in prices:
-        if any(r["start"] and t >= r["start"] and t <= (r["end"] or time.time()) + 120 for r in runs):
-            loot += ex
+    first = min((r["start"] for r in runs if r["start"]), default=None)
+    checked = [(t, ex) for t, ex in prices if first and t >= first]
     return {"maps": len(runs), "avg_s": int(total_t / len(done)) if done else None,
             "per_hour": round(len(done) / (total_t / 3600), 1) if total_t > 600 else None,
-            "deaths": sum(r["deaths"] for r in runs), "loot_ex": round(loot, 1),
-            "last": runs[-5:][::-1]}
+            "deaths": sum(r["deaths"] for r in runs), "checked_n": len(checked),
+            "checked_ex": round(sum(ex for _t, ex in checked), 1), "last": runs[-5:][::-1]}
 
 
 _CAMPAIGN = {}

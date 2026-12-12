@@ -16,7 +16,7 @@ RULES = [
     (r"Monsters have .* increased Critical Hit Chance", "deadly", (), "криты монстрів"),
     (r"Monsters have 50% increased Area of Effect", "deadly", (), "більша площа атак"),
     (r"Rare Monsters have 1 additional Modifier", "deadly", (), "сильніші рарні монстри"),
-    (r"Monsters have .* chance to Poison on Hit", "build", ("lowchaos",), "отрута"),
+    (r"Monsters have .* chance to Poison on Hit", "build", ("all",), "отрута"),
     (r"Monsters have .* chance to inflict Bleeding", "build", ("melee",), "кровотеча"),
     (r"Monsters Break Armour", "build", ("armour",), "ламають броню"),
     (r"Monsters have .* increased Accuracy Rating", "build", ("evasion",), "точність проти ухилення"),
@@ -72,7 +72,7 @@ def build_tags(build):
         tags |= {"caster", "elemental"}
     if re.search(r"cyclone|slam|strike|sweep|swing|cleave|charge|blade|sword|mace|axe|quarterstaff|whirl", words):
         tags |= {"melee", "attack", "physical"}
-    if re.search(r"bow|crossbow|arrow|shot|spear|barrage|rain", words):
+    if re.search(r"bow|crossbow|arrow|\bshot|spear|barrage|rainof|\brain\b", words):
         tags |= {"attack", "projectile"}
     if re.search(r"cooldown|totem|herald", words):
         tags |= {"cooldown"}
@@ -80,6 +80,9 @@ def build_tags(build):
 
 
 def evaluate(item, build=None):
+    if item.get("unidentified"):
+        return {"verdict": "ok", "title": item.get("name") or item.get("base") or "Waystone",
+                "lines": ["Не ідентифікований — моди невідомі. Ідентифікуй і натисни L4 ще раз"], "kind": "waystone"}
     mods = item.get("mods") or []
     tags = build_tags(build)
     deadly, for_build, other = [], [], []
