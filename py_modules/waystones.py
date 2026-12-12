@@ -5,41 +5,48 @@
 """
 import re
 
+from i18n import t as _t
+
+
 # (шаблон regex, рівень: "deadly" | "build", теги білда, коротко українською)
-RULES = [
-    (r"maximum Player Resistances", "deadly", (), "менший макс. опір"),
-    (r"Monster Damage Penetrates .* Elemental Resistances", "deadly", (), "пробиття опорів"),
-    (r"Monsters fire \d+ additional Projectiles", "deadly", (), "додаткові снаряди монстрів"),
-    (r"Monsters deal .* of Damage as Extra (Fire|Cold|Lightning|Chaos)", "deadly", (), "додатковий стихійний/хаос урон"),
-    (r"increased Monster Damage", "deadly", (), "сильніший урон монстрів"),
-    (r"Monsters have .* increased Attack, Cast and Movement Speed", "deadly", (), "швидші монстри"),
-    (r"Monsters have .* increased Critical Hit Chance", "deadly", (), "криты монстрів"),
-    (r"Monsters have 50% increased Area of Effect", "deadly", (), "більша площа атак"),
-    (r"Rare Monsters have 1 additional Modifier", "deadly", (), "сильніші рарні монстри"),
-    (r"Monsters have .* chance to Poison on Hit", "build", ("all",), "отрута"),
-    (r"Monsters have .* chance to inflict Bleeding", "build", ("melee",), "кровотеча"),
-    (r"Monsters Break Armour", "build", ("armour",), "ламають броню"),
-    (r"Monsters have .* increased Accuracy Rating", "build", ("evasion",), "точність проти ухилення"),
-    (r"Monsters have .* increased Stun Buildup", "build", ("es", "caster"), "легше оглушують"),
-    (r"\+?\d+% Monster Elemental Resistances", "build", ("elemental",), "опір монстрів стихіям"),
-    (r"Monsters are Armoured", "build", ("physical",), "броньовані монстри"),
-    (r"Monsters are Evasive", "build", ("attack",), "ухильні монстри"),
-    (r"Monsters gain .* maximum Life as Extra maximum Energy Shield", "build", ("dot", "ailment"), "щит монстрам"),
-    (r"Monsters have .* increased Ailment Threshold", "build", ("ailment",), "поріг ailments"),
-    (r"Cursed with Enfeeble", "build", ("all",), "прокляття Enfeeble"),
-    (r"Cursed with Temporal Chains", "build", ("caster", "speed"), "прокляття Temporal Chains"),
-    (r"Cursed with Elemental Weakness", "build", ("all",), "прокляття Elemental Weakness"),
-    (r"patches of Ignited Ground", "build", ("melee",), "палаюча земля"),
-    (r"patches of Chilled Ground", "build", ("melee",), "холодна земля"),
-    (r"patches of Shocked Ground", "build", ("melee",), "шокова земля"),
-    (r"reduced Flask Charges", "build", ("flask",), "менше зарядів фласок"),
-    (r"less Recovery Rate of Life and Energy Shield", "build", ("regen", "es"), "гірше відновлення"),
-    (r"less Cooldown Recovery Rate", "build", ("cooldown",), "довші кулдауни"),
-    (r"reduced Extra Damage from Critical Hits", "build", ("crit",), "менше крит-урону по монстрах"),
-    (r"less effect of Curses on Monsters", "build", ("curse",), "слабші твої прокльони"),
-    (r"increased Elemental Ailment Application", "build", ("all",), "частіші ailments на тобі"),
-    (r"more Monster Life", "build", ("dot", "lowdps"), "більше життя монстрів"),
-]
+
+def _rules():
+    return [
+        (r"maximum Player Resistances", "deadly", (), _t("менший макс. опір")),
+        (r"Monster Damage Penetrates .* Elemental Resistances", "deadly", (), _t("пробиття опорів")),
+        (r"Monsters fire \d+ additional Projectiles", "deadly", (), _t("додаткові снаряди монстрів")),
+        (r"Monsters deal .* of Damage as Extra (Fire|Cold|Lightning|Chaos)", "deadly", (), _t("додатковий стихійний/хаос урон")),
+        (r"increased Monster Damage", "deadly", (), _t("сильніший урон монстрів")),
+        (r"Monsters have .* increased Attack, Cast and Movement Speed", "deadly", (), _t("швидші монстри")),
+        (r"Monsters have .* increased Critical Hit Chance", "deadly", (), _t("криты монстрів")),
+        (r"Monsters have 50% increased Area of Effect", "deadly", (), _t("більша площа атак")),
+        (r"Rare Monsters have 1 additional Modifier", "deadly", (), _t("сильніші рарні монстри")),
+        (r"Monsters have .* chance to Poison on Hit", "build", ("all",), _t("отрута")),
+        (r"Monsters have .* chance to inflict Bleeding", "build", ("melee",), _t("кровотеча")),
+        (r"Monsters Break Armour", "build", ("armour",), _t("ламають броню")),
+        (r"Monsters have .* increased Accuracy Rating", "build", ("evasion",), _t("точність проти ухилення")),
+        (r"Monsters have .* increased Stun Buildup", "build", ("es", "caster"), _t("легше оглушують")),
+        (r"\+?\d+% Monster Elemental Resistances", "build", ("elemental",), _t("опір монстрів стихіям")),
+        (r"Monsters are Armoured", "build", ("physical",), _t("броньовані монстри")),
+        (r"Monsters are Evasive", "build", ("attack",), _t("ухильні монстри")),
+        (r"Monsters gain .* maximum Life as Extra maximum Energy Shield", "build", ("dot", "ailment"), _t("щит монстрам")),
+        (r"Monsters have .* increased Ailment Threshold", "build", ("ailment",), _t("поріг ailments")),
+        (r"Cursed with Enfeeble", "build", ("all",), _t("прокляття Enfeeble")),
+        (r"Cursed with Temporal Chains", "build", ("caster", "speed"), _t("прокляття Temporal Chains")),
+        (r"Cursed with Elemental Weakness", "build", ("all",), _t("прокляття Elemental Weakness")),
+        (r"patches of Ignited Ground", "build", ("melee",), _t("палаюча земля")),
+        (r"patches of Chilled Ground", "build", ("melee",), _t("холодна земля")),
+        (r"patches of Shocked Ground", "build", ("melee",), _t("шокова земля")),
+        (r"reduced Flask Charges", "build", ("flask",), _t("менше зарядів фласок")),
+        (r"less Recovery Rate of Life and Energy Shield", "build", ("regen", "es"), _t("гірше відновлення")),
+        (r"less Cooldown Recovery Rate", "build", ("cooldown",), _t("довші кулдауни")),
+        (r"reduced Extra Damage from Critical Hits", "build", ("crit",), _t("менше крит-урону по монстрах")),
+        (r"less effect of Curses on Monsters", "build", ("curse",), _t("слабші твої прокльони")),
+        (r"increased Elemental Ailment Application", "build", ("all",), _t("частіші ailments на тобі")),
+        (r"more Monster Life", "build", ("dot", "lowdps"), _t("більше життя монстрів")),
+    ]
+
+
 PROPS = ("Revives Available", "Pack Size", "Rare Monsters", "Magic Monsters", "Waystone Drop Chance",
          "Item Rarity", "Monster Rarity", "Monster Effectiveness")
 
@@ -82,12 +89,13 @@ def build_tags(build):
 def evaluate(item, build=None):
     if item.get("unidentified"):
         return {"verdict": "ok", "title": item.get("name") or item.get("base") or "Waystone",
-                "lines": ["Не ідентифікований — моди невідомі. Ідентифікуй і натисни L4 ще раз"], "kind": "waystone"}
+                "lines": [_t("Не ідентифікований — моди невідомі. Ідентифікуй і натисни L4 ще раз")], "kind": "waystone"}
     mods = item.get("mods") or []
     tags = build_tags(build)
     deadly, for_build, other = [], [], []
+    rules = _rules()
     for m in mods:
-        for pat, lvl, tg, ua in RULES:
+        for pat, lvl, tg, ua in rules:
             if re.search(pat, m, re.I):
                 if lvl == "deadly":
                     deadly.append(ua)
@@ -99,11 +107,11 @@ def evaluate(item, build=None):
     props = item.get("props") or {}
     lines = []
     if deadly:
-        lines.append("Небезпечно: " + ", ".join(dict.fromkeys(deadly)))
+        lines.append(_t("Небезпечно: ") + ", ".join(dict.fromkeys(deadly)))
     if for_build:
-        lines.append(("Для твого білда: " if build else "Залежить від білда: ") + ", ".join(dict.fromkeys(for_build)))
+        lines.append((_t("Для твого білда: ") if build else _t("Залежить від білда: ")) + ", ".join(dict.fromkeys(for_build)))
     if other:
-        lines.append("Не страшно для білда: " + ", ".join(dict.fromkeys(other)))
+        lines.append(_t("Не страшно для білда: ") + ", ".join(dict.fromkeys(other)))
     info = [f"{k.replace('Available', '').strip()}: {props[k]}" for k in ("Revives Available", "Pack Size", "Item Rarity",
                                                                           "Waystone Drop Chance") if props.get(k)]
     if info:
@@ -111,6 +119,6 @@ def evaluate(item, build=None):
     verdict = "no" if len(deadly) >= 2 or (deadly and for_build) else "ok" if deadly or for_build else "good"
     if not mods:
         verdict = "good"
-        lines.insert(0, "Без модів — безпечно")
+        lines.insert(0, _t("Без модів — безпечно"))
     return {"verdict": verdict, "title": item.get("name") or item.get("base") or "Waystone", "lines": lines,
             "kind": "waystone"}

@@ -18,6 +18,7 @@ import urllib.parse
 import urllib.request
 
 import poe2c as P
+from i18n import t as _t
 
 TRADE = "https://www.pathofexile.com/api/trade2"
 NINJA = "https://poe.ninja/poe2/api/economy"
@@ -55,7 +56,7 @@ def _cache(name):
 
 class RateLimited(Exception):
     def __init__(self, wait):
-        super().__init__(f"ліміт ринку — ще {int(wait)} с")
+        super().__init__(_t("ліміт ринку — ще {n} с", n=int(wait)))
         self.wait = int(wait)
 
 
@@ -128,13 +129,13 @@ def _req(url, body=None, kind=None, limit=4 << 20, timeout=10):
             b[kind or "search"] = max(float(b.get(kind or "search", 0)), time.time() + wait)
             _save_limits(st)
             raise RateLimited(wait)
-        raise RuntimeError(f"{urllib.parse.urlparse(url).hostname} відповів {e.code}")
+        raise RuntimeError(_t("{host} відповів {code}", host=urllib.parse.urlparse(url).hostname, code=e.code))
     if len(raw) > limit:
-        raise RuntimeError("завелика відповідь")
+        raise RuntimeError(_t("завелика відповідь"))
     try:
         return json.loads(raw)
     except ValueError:
-        raise RuntimeError(f"{urllib.parse.urlparse(url).hostname} повернув не JSON — можливо, Cloudflare; спробуй пізніше") from None
+        raise RuntimeError(_t("{host} повернув не JSON — можливо, Cloudflare; спробуй пізніше", host=urllib.parse.urlparse(url).hostname)) from None
 
 
 # ------------------------------------------------------------------ довідник модів
@@ -331,7 +332,7 @@ def _pct(xs, p):
 def price_rare(item, league):
     q, used = build_query(item)
     if not q:
-        return {"ok": False, "text": "Не розпізнав моди — ціну не рахую"}
+        return {"ok": False, "text": _t("Не розпізнав моди — ціну не рахую")}
     try:
         rates = ex_rates(league)
     except Exception:  # noqa: BLE001 — без poe.ninja рахуємо лише exalted-ціни
@@ -350,7 +351,7 @@ def price_rare(item, league):
     ids = (res or {}).get("result") or []
     url = f"https://www.pathofexile.com/trade2/search/poe2/{lg}/{res.get('id')}" if res and res.get("id") else ""
     if not ids:
-        return {"ok": True, "text": "Схожих у продажу немає", "detail": "Рідкісна комбінація — оцінюй сам на ринку",
+        return {"ok": True, "text": _t("Схожих у продажу немає"), "detail": _t("Рідкісна комбінація — оцінюй сам на ринку"),
                 "url": url, "total": 0}
     got = _req(f"{TRADE}/fetch/{','.join(ids[:10])}?query={res['id']}&realm=poe2", kind="fetch")
     vals = []
@@ -361,12 +362,12 @@ def price_rare(item, league):
             vals.append(float(pr["amount"]) * ex)
     total = int(res.get("total") or len(ids))
     if not vals:
-        return {"ok": True, "text": "Ціни у незнайомій валюті", "url": url, "total": total}
+        return {"ok": True, "text": _t("Ціни у незнайомій валюті"), "url": url, "total": total}
     lo, hi = _pct(vals, 0.2), _pct(vals, 0.5)
     ex_value = lo
-    detail = (f"найдешевші схожі з миттєвим викупом · {total} у продажу" if len(vals) >= 3
-              else f"мало даних ({total} у продажу)")
-    return {"ok": True, "text": "від " + fmt_ex(lo, hi, rates), "detail": detail, "url": url, "total": total,
+    detail = (_t("найдешевші схожі з миттєвим викупом · {total} у продажу", total=total) if len(vals) >= 3
+              else _t("мало даних ({total} у продажу)", total=total))
+    return {"ok": True, "text": _t("від {price}", price=fmt_ex(lo, hi, rates)), "detail": detail, "url": url, "total": total,
             "mods_used": len(used), "ex": round(ex_value, 2)}
 
 
@@ -374,23 +375,23 @@ def price_unique(item, league):
     cat = CATEGORY.get((item.get("cls") or "").lower(), "")
     typ = next((t for k, t in UNIQUE_TYPE.items() if cat.startswith(k)), None)
     if not typ:
-        return {"ok": False, "text": "Не знаю, де шукати ціну цього уніка"}
+        return {"ok": False, "text": _t("Не знаю, де шукати ціну цього уніка")}
     d = _ninja(f"stash/current/item/overview?league={urllib.parse.quote(league)}&type={typ}")
     core = d.get("core") or {}
     mul = 1.0 if (core.get("primary") or "exalted") == "exalted" else float((core.get("rates") or {}).get("exalted") or 0)
     if item.get("unidentified") or (item.get("name") or "") == (item.get("base") or ""):
-        return {"ok": True, "text": "Ідентифікуй предмет", "detail": "Унікальний без назви — ціну видно після ідентифікації"}
+        return {"ok": True, "text": _t("Ідентифікуй предмет"), "detail": _t("Унікальний без назви — ціну видно після ідентифікації")}
     name = (item.get("name") or "").lower()
     hits = [ln for ln in d.get("lines") or [] if str(ln.get("name") or "").lower() == name]
     same = [h for h in hits if bool(h.get("corrupted")) == bool(item.get("corrupted"))]
     hits = [h for h in (same or hits) if int(h.get("listingCount") or 0) >= 2] or (same or hits)
     if not hits:
-        return {"ok": True, "text": "Немає на poe.ninja", "detail": "Рідкісний унік або нова ліга"}
+        return {"ok": True, "text": _t("Немає на poe.ninja"), "detail": _t("Рідкісний унік або нова ліга")}
     vals = [float(h.get("primaryValue") or 0) * mul for h in hits]
     rates = ex_rates(league)
     h = max(hits, key=lambda x: int(x.get("listingCount") or 0))
     ch = (h.get("sparkLine") or {}).get("totalChange")
-    detail = f"{int(h.get('listingCount') or 0)} у продажу" + (f" · {ch:+.0f}% за 7 дн." if isinstance(ch, (int, float)) else "")
+    detail = _t("{n} у продажу", n=int(h.get("listingCount") or 0)) +         (" · " + _t("{pct} за 7 дн.", pct=f"{ch:+.0f}%") if isinstance(ch, (int, float)) else "")
     return {"ok": True, "text": fmt_ex(min(vals), max(vals), rates), "detail": detail, "source": "poe.ninja",
             "ex": round(min(vals), 2)}
 
@@ -409,9 +410,9 @@ def price_stack(item, league):
         m, _mul = _in_ex(d)
         for iid, nm in names.items():
             if nm == name and iid in m:
-                return {"ok": True, "text": fmt_ex(m[iid], m[iid], rates), "detail": "за штуку · poe.ninja", "source": "poe.ninja",
+                return {"ok": True, "text": fmt_ex(m[iid], m[iid], rates), "detail": _t("за штуку · poe.ninja"), "source": "poe.ninja",
                         "ex": round(m[iid], 3)}
-    return {"ok": True, "text": "Немає на poe.ninja"}
+    return {"ok": True, "text": _t("Немає на poe.ninja")}
 
 
 def price_item(item, league):
@@ -419,21 +420,21 @@ def price_item(item, league):
     rarity = (item.get("rarity") or "").lower()
     try:
         if league.startswith("SSF") or " SSF" in league:
-            return {"ok": False, "text": "SSF — торгівлі немає", "quiet": True}
+            return {"ok": False, "text": _t("SSF — торгівлі немає"), "quiet": True}
         if rarity in ("normal", ""):
-            return {"ok": False, "text": "Звичайний предмет — ціни немає", "quiet": True}
+            return {"ok": False, "text": _t("Звичайний предмет — ціни немає"), "quiet": True}
         if rarity == "unique":
             return price_unique(item, league)
         if rarity in ("currency", "gem") or "gem" in (item.get("cls") or "").lower():
             return price_stack(item, league)
         if rarity in ("rare", "magic"):
             return price_rare(item, league)
-        return {"ok": False, "text": "Ціну для цього типу не рахую", "quiet": True}
+        return {"ok": False, "text": _t("Ціну для цього типу не рахую"), "quiet": True}
     except RateLimited as e:
-        return {"ok": False, "text": f"Ліміт ринку — ще {e.wait} с", "wait": e.wait}
+        return {"ok": False, "text": _t("Ліміт ринку — ще {n} с", n=e.wait), "wait": e.wait}
     except urllib.error.URLError:
-        return {"ok": False, "text": "Немає зв'язку з сервером цін"}
+        return {"ok": False, "text": _t("Немає зв'язку з сервером цін")}
     except TimeoutError:
-        return {"ok": False, "text": "Сервер цін не відповів"}
+        return {"ok": False, "text": _t("Сервер цін не відповів")}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "text": f"Не вдалося: {e}"}
+        return {"ok": False, "text": _t("Не вдалося: {err}", err=e)}

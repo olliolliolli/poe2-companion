@@ -67,6 +67,27 @@ class I18n(unittest.TestCase):
         self.assertEqual([k for k, v in en.items() if set(VARS.findall(k)) != set(VARS.findall(v))], [])
         self.assertEqual([v for v in en.values() if CYR.search(v)], [])
 
+    def test_overlay_view_and_guide_en(self):
+        import poe2c as P
+        st = {"running": True, "zone": "Clearfell", "level": 5, "level_guess": True,
+              "guide": {"act": 1, "tips": ["a"], "rewards": ["x"]},
+              "stage": {"name": "Lvl 1-23 - Starter", "file": "f"},
+              "tracker": {"now": [{"name": "Spark"}], "soon": [{"from": 8, "name": "Flame Wall"}]}}
+        mp = {"running": True, "in_map": True, "zone": "Savannah",
+              "maps": {"maps": 3, "avg_s": 300, "deaths": 1}, "tracker": {"approx": True, "all": []}}
+        try:
+            i18n.set_lang("en")
+            out = [P.overlay_view(st), P.overlay_view(mp),
+                   P.overlay_view({"running": True, "zone": "Somewhere", "area_level": 33})]
+            text = " | ".join([t_ + " / " + " / ".join(ls) for t_, ls in out])
+            self.assertIsNone(CYR.search(text), text)
+            self.assertIn("Reward: x", text)
+            g = P.zone_guide("Clearfell")
+            self.assertIsNone(CYR.search(" ".join(g["tips"] + g["rewards"])), g)
+        finally:
+            i18n.set_lang("uk")
+        self.assertIn("Бос", " ".join(P.zone_guide("Clearfell")["tips"]))
+
     def test_switch(self):
         try:
             self.assertEqual(i18n.set_lang("english"), "en")

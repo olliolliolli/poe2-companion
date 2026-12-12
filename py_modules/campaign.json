@@ -6,6 +6,10 @@
    "Бос The Bloated Miller",
    "Далі — табір Clearfell Encampment"
   ],
+  "tips_en": [
+   "Boss: The Bloated Miller",
+   "Next: Clearfell Encampment"
+  ],
   "rewards": [
    "Uncut Skill Gem"
   ]
@@ -15,6 +19,9 @@
   "tips": [
    "Місто: поговори з Renly та Una, візьми квести"
   ],
+  "tips_en": [
+   "Town: talk to Renly and Una, pick up quests"
+  ],
   "rewards": []
  },
  "Clearfell": {
@@ -23,8 +30,15 @@
    "Бос Beira of the Rotten Pack",
    "Далі — Mud Burrow"
   ],
+  "tips_en": [
+   "Boss: Beira of the Rotten Pack",
+   "Next: Mud Burrow"
+  ],
   "rewards": [
    "+10% до опору холоду (Beira)"
+  ],
+  "rewards_en": [
+   "+10% cold resistance (Beira)"
   ]
  },
  "Mud Burrow": {
@@ -32,6 +46,10 @@
   "tips": [
    "Бос The Devourer (необов'язковий)",
    "Квест Treacherous Ground"
+  ],
+  "tips_en": [
+   "Boss: The Devourer (optional)",
+   "Quest: Treacherous Ground"
   ],
   "rewards": [
    "Uncut Support Gem"
@@ -43,6 +61,10 @@
    "Areagne, Forgotten Witch — сапорт-гем за перше вбивство",
    "Збери Runed Spikes (квест Secrets in the Dark)"
   ],
+  "tips_en": [
+   "Areagne, Forgotten Witch: support gem for the first kill",
+   "Collect Runed Spikes (quest Secrets in the Dark)"
+  ],
   "rewards": [
    "Uncut Support Gem"
   ]
@@ -53,6 +75,10 @@
    "Бос The Rust King",
    "Далі — The Grim Tangle"
   ],
+  "tips_en": [
+   "Boss: The Rust King",
+   "Next: The Grim Tangle"
+  ],
   "rewards": []
  },
  "The Grim Tangle": {
@@ -60,6 +86,10 @@
   "tips": [
    "Ervig, the Rotten Druid (необов'язковий)",
    "Квест The Mysterious Shade"
+  ],
+  "tips_en": [
+   "Ervig, the Rotten Druid (optional)",
+   "Quest: The Mysterious Shade"
   ],
   "rewards": []
  },
@@ -69,6 +99,10 @@
    "Бос Lachlann of Endless Lament",
    "Далі — Mausoleum of the Praetor і Tomb of the Consort"
   ],
+  "tips_en": [
+   "Boss: Lachlann of Endless Lament",
+   "Next: Mausoleum of the Praetor and Tomb of the Consort"
+  ],
   "rewards": []
  },
  "Mausoleum of the Praetor": {
@@ -76,12 +110,18 @@
   "tips": [
    "Бос Draven, the Eternal Praetor"
   ],
+  "tips_en": [
+   "Boss: Draven, the Eternal Praetor"
+  ],
   "rewards": []
  },
  "Tomb of the Consort": {
   "act": 1,
   "tips": [
    "Бос Asinia, the Praetor's Consort (квест Sorrow Among Stones)"
+  ],
+  "tips_en": [
+   "Boss: Asinia, the Praetor's Consort (quest Sorrow Among Stones)"
   ],
   "rewards": [
    "Uncut Support Gem"
@@ -92,14 +132,23 @@
   "tips": [
    "Необов'язковий бос The Crowbell — варто вбити"
   ],
+  "tips_en": [
+   "Optional boss The Crowbell: worth killing"
+  ],
   "rewards": [
    "2 очки набору зброї (?)"
+  ],
+  "rewards_en": [
+   "2 weapon set points (?)"
   ]
  },
  "Freythorn": {
   "act": 1,
   "tips": [
    "Бос The King in the Mists — НЕ ПРОПУСКАЙ"
+  ],
+  "tips_en": [
+   "Boss: The King in the Mists: DO NOT SKIP"
   ],
   "rewards": [
    "+30 Spirit"
@@ -110,8 +159,14 @@
   "tips": [
    "Квест The Lost Lute (для Una)"
   ],
+  "tips_en": [
+   "Quest: The Lost Lute (for Una)"
+  ],
   "rewards": [
    "Book of Specialisation + 2 очки пасивок"
+  ],
+  "rewards_en": [
+   "Book of Specialisation + 2 passive points"
   ]
  },
  "Ogham Village": {
@@ -119,6 +174,10 @@
   "tips": [
    "Бос The Executioner",
    "Квест The Trail of Corruption"
+  ],
+  "tips_en": [
+   "Boss: The Executioner",
+   "Quest: The Trail of Corruption"
   ],
   "rewards": [
    "Uncut Skill Gem"
@@ -129,6 +188,9 @@
   "tips": [
    "Далі — Ogham Manor"
   ],
+  "tips_en": [
+   "Next: Ogham Manor"
+  ],
   "rewards": []
  },
  "Ogham Manor": {
@@ -137,8 +199,16 @@
    "Candlemass, the Living Rite (необов'язковий) — дає життя",
    "Бос Count Geonor — кінець акту"
   ],
+  "tips_en": [
+   "Candlemass, the Living Rite (optional): gives life",
+   "Boss: Count Geonor, end of the act"
+  ],
   "rewards": [
    "+20 до макс. життя (Candlemass)",
+   "Uncut Support Gem"
+  ],
+  "rewards_en": [
+   "+20 maximum life (Candlemass)",
    "Uncut Support Gem"
   ]
  },
@@ -147,6 +217,10 @@
   "tips": [
    "Бос Rathbreaker",
    "Квест Earning Passage"
+  ],
+  "tips_en": [
+   "Boss: Rathbreaker",
+   "Quest: Earning Passage"
   ],
   "rewards": [
    "Uncut Skill Gem"
@@ -157,6 +231,9 @@
   "tips": [
    "Місто-караван: квести й торговці"
   ],
+  "tips_en": [
+   "Caravan town: quests and vendors"
+  ],
   "rewards": []
  },
  "Mawdun Mine": {
@@ -165,6 +242,10 @@
    "Бос Rudja, the Dread Engineer",
    "Звільни Risu; бажаний опір вогню"
   ],
+  "tips_en": [
+   "Boss: Rudja, the Dread Engineer",
+   "Free Risu; fire resistance is worth getting"
+  ],
   "rewards": []
  },
  "Traitor's Passage": {
@@ -172,14 +253,23 @@
   "tips": [
    "Бос Balbala, the Traitor — Djinn Barya відкриває Trial of the Sekhemas (асцендансі)"
   ],
+  "tips_en": [
+   "Boss: Balbala, the Traitor: Djinn Barya opens the Trial of the Sekhemas (ascendancy)"
+  ],
   "rewards": [
    "Доступ до першого Ascendancy Trial"
+  ],
+  "rewards_en": [
+   "Access to the first Ascendancy Trial"
   ]
  },
  "The Halani Gates": {
   "act": 2,
   "tips": [
    "Бос Jamanra, the Risen King"
+  ],
+  "tips_en": [
+   "Boss: Jamanra, the Risen King"
   ],
   "rewards": [
    "Uncut Skill Gem"
@@ -191,8 +281,15 @@
    "Kabala, Constrictor Queen (необов'язкова) — варто вбити",
    "Далі — The Lost City → Buried Shrines"
   ],
+  "tips_en": [
+   "Kabala, Constrictor Queen (optional): worth killing",
+   "Next: The Lost City → Buried Shrines"
+  ],
   "rewards": [
    "2 очки пасивок для набору зброї"
+  ],
+  "rewards_en": [
+   "2 passive points for the weapon set"
   ]
  },
  "Buried Shrines": {
@@ -200,6 +297,10 @@
   "tips": [
    "Бос Azarian, the Forsaken Son",
    "Elemental Shrine — кільце з опором"
+  ],
+  "tips_en": [
+   "Boss: Azarian, the Forsaken Son",
+   "Elemental Shrine: ring with resistance"
   ],
   "rewards": []
  },
@@ -209,6 +310,10 @@
    "Квест A Theft of Ivory",
    "Далі — The Bone Pits"
   ],
+  "tips_en": [
+   "Quest: A Theft of Ivory",
+   "Next: The Bone Pits"
+  ],
   "rewards": []
  },
  "The Bone Pits": {
@@ -216,8 +321,14 @@
   "tips": [
    "Боси Iktab, the Deathlord і Ekbab, Ancient Steed"
   ],
+  "tips_en": [
+   "Bosses: Iktab, the Deathlord and Ekbab, Ancient Steed"
+  ],
   "rewards": [
    "Uncut Support Gem (від Zarka)"
+  ],
+  "rewards_en": [
+   "Uncut Support Gem (from Zarka)"
   ]
  },
  "Valley of the Titans": {
@@ -226,14 +337,24 @@
    "Знайди 3 Ancient Seals",
    "Relic Altar — вибір бонусу до чарм/фласок"
   ],
+  "tips_en": [
+   "Find 3 Ancient Seals",
+   "Relic Altar: choose a charm/flask bonus"
+  ],
   "rewards": [
    "Вибір: +30% зарядів чармів або +15% відновлення мани з фласок"
+  ],
+  "rewards_en": [
+   "Choice: +30% charm charges or +15% mana recovery from flasks"
   ]
  },
  "The Titan Grotto": {
   "act": 2,
   "tips": [
    "Бос Zalmarath, the Colossus"
+  ],
+  "tips_en": [
+   "Boss: Zalmarath, the Colossus"
   ],
   "rewards": []
  },
@@ -242,8 +363,14 @@
   "tips": [
    "Ascendancy Trial — перші очки асцендансі"
   ],
+  "tips_en": [
+   "Ascendancy Trial: your first ascendancy points"
+  ],
   "rewards": [
    "Очки асцендансі"
+  ],
+  "rewards_en": [
+   "Ascendancy points"
   ]
  },
  "Deshar": {
@@ -252,9 +379,17 @@
    "Квест Tradition's Toll — книга пасивок",
    "Fallen Dekhara (необов'язковий)"
   ],
+  "tips_en": [
+   "Quest: Tradition's Toll: passive book",
+   "Fallen Dekhara (optional)"
+  ],
   "rewards": [
    "Book of Specialisation + 2 очки пасивок (Tradition's Toll)",
    "2 очки набору зброї (Fallen Dekhara)"
+  ],
+  "rewards_en": [
+   "Book of Specialisation + 2 passive points (Tradition's Toll)",
+   "2 weapon set points (Fallen Dekhara)"
   ]
  },
  "The Spires of Deshar": {
@@ -263,8 +398,15 @@
    "Бос Tor Gul, the Defiler",
    "Sisters of Garukhan (необов'язкові)"
   ],
+  "tips_en": [
+   "Boss: Tor Gul, the Defiler",
+   "Sisters of Garukhan (optional)"
+  ],
   "rewards": [
    "+10% до опору блискавці (Sisters of Garukhan)"
+  ],
+  "rewards_en": [
+   "+10% lightning resistance (Sisters of Garukhan)"
   ]
  },
  "Sandswept Marsh": {
@@ -272,6 +414,10 @@
   "tips": [
    "Rootdredge (необов'язковий)",
    "Далі — Ziggurat Encampment"
+  ],
+  "tips_en": [
+   "Rootdredge (optional)",
+   "Next: Ziggurat Encampment"
   ],
   "rewards": [
    "Uncut Skill Gem (Rootdredge)"
@@ -282,8 +428,14 @@
   "tips": [
    "Mighty Silverfist (необов'язковий) — варто вбити"
   ],
+  "tips_en": [
+   "Mighty Silverfist (optional): worth killing"
+  ],
   "rewards": [
    "2 очки пасивок для набору зброї"
+  ],
+  "rewards_en": [
+   "2 passive points for the weapon set"
   ]
  },
  "The Venom Crypts": {
@@ -292,14 +444,24 @@
    "Квест The Slithering Dead",
    "Venom Draught — вибір бонусу"
   ],
+  "tips_en": [
+   "Quest: The Slithering Dead",
+   "Venom Draught: choose a bonus"
+  ],
   "rewards": [
    "Вибір (Venom Draught): +25% поріг оглушення / +30% поріг ailments / +25% реген мани"
+  ],
+  "rewards_en": [
+   "Choice (Venom Draught): +25% stun threshold / +30% ailment threshold / +25% mana regeneration"
   ]
  },
  "Chimeral Wetlands": {
   "act": 3,
   "tips": [
    "Бос Xyclucian, the Chimera"
+  ],
+  "tips_en": [
+   "Boss: Xyclucian, the Chimera"
   ],
   "rewards": []
  },
@@ -309,8 +471,15 @@
    "Blackjaw, the Remnant (необов'язковий)",
    "Flame Core"
   ],
+  "tips_en": [
+   "Blackjaw, the Remnant (optional)",
+   "Flame Core"
+  ],
   "rewards": [
    "+10% до опору вогню"
+  ],
+  "rewards_en": [
+   "+10% fire resistance"
   ]
  },
  "Jiquani's Sanctum": {
@@ -318,12 +487,18 @@
   "tips": [
    "Бос Zicoatl, Warden of the Core"
   ],
+  "tips_en": [
+   "Boss: Zicoatl, Warden of the Core"
+  ],
   "rewards": []
  },
  "The Azak Bog": {
   "act": 3,
   "tips": [
    "Бос Ignagduk, the Bog Witch — НЕ ПРОПУСКАЙ, віддай Gembloom Skull"
+  ],
+  "tips_en": [
+   "Boss: Ignagduk, the Bog Witch: DO NOT SKIP, hand in the Gembloom Skull"
   ],
   "rewards": [
    "+30 Spirit",
@@ -335,6 +510,9 @@
   "tips": [
    "Mektul, the Forgemaster (необов'язковий), квест Treasures of Utzaal"
   ],
+  "tips_en": [
+   "Mektul, the Forgemaster (optional), quest Treasures of Utzaal"
+  ],
   "rewards": [
    "Uncut Skill Gem (Mektul)"
   ]
@@ -344,12 +522,18 @@
   "tips": [
    "Бос The Queen of Filth"
   ],
+  "tips_en": [
+   "Boss: The Queen of Filth"
+  ],
   "rewards": []
  },
  "Temple of Kopec": {
   "act": 3,
   "tips": [
    "Бос Ketzuli, High Priest of the Sun"
+  ],
+  "tips_en": [
+   "Boss: Ketzuli, High Priest of the Sun"
   ],
   "rewards": []
  },
@@ -358,6 +542,9 @@
   "tips": [
    "Бос Viper Napuatzi (минуле)"
   ],
+  "tips_en": [
+   "Boss: Viper Napuatzi (past)"
+  ],
   "rewards": []
  },
  "Aggorat": {
@@ -365,14 +552,23 @@
   "tips": [
    "Sacrificial Dais — очки пасивок"
   ],
+  "tips_en": [
+   "Sacrificial Dais: passive points"
+  ],
   "rewards": [
    "2 очки пасивок для набору зброї"
+  ],
+  "rewards_en": [
+   "2 passive points for the weapon set"
   ]
  },
  "The Black Chambers": {
   "act": 3,
   "tips": [
    "Бос Doryani, Royal Thaumaturge — кінець акту"
+  ],
+  "tips_en": [
+   "Boss: Doryani, Royal Thaumaturge: end of the act"
   ],
   "rewards": []
  },
@@ -381,12 +577,18 @@
   "tips": [
    "Місто; острови можна проходити в будь-якому порядку"
   ],
+  "tips_en": [
+   "Town; the islands can be done in any order"
+  ],
   "rewards": []
  },
  "Volcanic Warrens": {
   "act": 4,
   "tips": [
    "Бос Krutog, Lord of Kin; звільни Matiki"
+  ],
+  "tips_en": [
+   "Boss: Krutog, Lord of Kin; free Matiki"
   ],
   "rewards": []
  },
@@ -395,8 +597,15 @@
   "tips": [
    "Captain Hartlin, далі Omniphobia → Tujen"
   ],
+  "tips_en": [
+   "Captain Hartlin, then Omniphobia → Tujen"
+  ],
   "rewards": [
    "2 очки набору зброї (?)",
+   "Uncut Skill Gem"
+  ],
+  "rewards_en": [
+   "2 weapon set points (?)",
    "Uncut Skill Gem"
   ]
  },
@@ -405,8 +614,14 @@
   "tips": [
    "Бос The Prisoner; у Chapel — вибір відновлення фласок"
   ],
+  "tips_en": [
+   "Boss: The Prisoner; in the Chapel choose the flask recovery bonus"
+  ],
   "rewards": [
    "Вибір: відновлення життя або мани з фласок"
+  ],
+  "rewards_en": [
+   "Choice: life or mana recovery from flasks"
   ]
  },
  "Halls of the Dead": {
@@ -416,10 +631,20 @@
    "Три Tests of Mettle — вибір татуювання/опору (остаточний)",
    "Секрет The Silent Hall"
   ],
+  "tips_en": [
+   "Boss: Yama The White",
+   "Three Tests of Mettle: choose a tattoo/resistance (final)",
+   "Secret: The Silent Hall"
+  ],
   "rewards": [
    "2 очки пасивок",
    "3× (+5 атрибут або +5% опору)",
    "+5% макс. мани (The Silent Hall, ?)"
+  ],
+  "rewards_en": [
+   "2 passive points",
+   "3× (+5 attribute or +5% resistance)",
+   "+5% maximum mana (The Silent Hall, ?)"
   ]
  },
  "Trial of the Ancestors": {
@@ -427,8 +652,14 @@
   "tips": [
    "Бос Navali (?)"
   ],
+  "tips_en": [
+   "Boss: Navali (?)"
+  ],
   "rewards": [
    "2 очки набору зброї (?)"
+  ],
+  "rewards_en": [
+   "2 weapon set points (?)"
   ]
  },
  "Singing Caverns": {
@@ -436,12 +667,18 @@
   "tips": [
    "Бос Diamora, the Song of Death"
   ],
+  "tips_en": [
+   "Boss: Diamora, the Song of Death"
+  ],
   "rewards": []
  },
  "Heart of the Tribe": {
   "act": 4,
   "tips": [
    "Бос Tavakai, the Chieftain — кінець акту"
+  ],
+  "tips_en": [
+   "Boss: Tavakai, the Chieftain: end of the act"
   ],
   "rewards": []
  },
@@ -451,6 +688,10 @@
    "Бос Odyg, the Watch Sergeant (?)",
    "Райони Оріату — у будь-якому порядку"
   ],
+  "tips_en": [
+   "Boss: Odyg, the Watch Sergeant (?)",
+   "Oriath districts: in any order"
+  ],
   "rewards": []
  },
  "The Cisterns": {
@@ -458,8 +699,14 @@
   "tips": [
    "Бос The Vermin Lord (?), квест Restoring the Supply"
   ],
+  "tips_en": [
+   "Boss: The Vermin Lord (?), quest Restoring the Supply"
+  ],
   "rewards": [
    "+5% макс. життя (Mysterious Vial, ?)"
+  ],
+  "rewards_en": [
+   "+5% maximum life (Mysterious Vial, ?)"
   ]
  },
  "Den of Pleasure": {
@@ -467,14 +714,23 @@
   "tips": [
    "Armando, the Showman (необов'язковий, ?), квест Pleasure and Pain"
   ],
+  "tips_en": [
+   "Armando, the Showman (optional, ?), quest Pleasure and Pain"
+  ],
   "rewards": [
    "Book of Specialisation / 2 очки (?)"
+  ],
+  "rewards_en": [
+   "Book of Specialisation / 2 points (?)"
   ]
  },
  "Blighted Crypt": {
   "act": 5,
   "tips": [
    "Квест The Blighted — НЕ ПРОПУСКАЙ"
+  ],
+  "tips_en": [
+   "Quest: The Blighted: DO NOT SKIP"
   ],
   "rewards": [
    "+40 Spirit (?)"
@@ -485,6 +741,9 @@
   "tips": [
    "Бос Lumerius, Bringer of Utopia — кінець акту"
   ],
+  "tips_en": [
+   "Boss: Lumerius, Bringer of Utopia: end of the act"
+  ],
   "rewards": []
  },
  "Oriana's Dream": {
@@ -492,8 +751,14 @@
   "tips": [
    "Бос Oriana, the Fractured"
   ],
+  "tips_en": [
+   "Boss: Oriana, the Fractured"
+  ],
   "rewards": [
    "Book of Specialisation / 2 очки (?)"
+  ],
+  "rewards_en": [
+   "Book of Specialisation / 2 points (?)"
   ]
  },
  "Nexus of Nightmare": {
@@ -501,14 +766,23 @@
   "tips": [
    "Фінальний бос The Beast"
   ],
+  "tips_en": [
+   "Final boss: The Beast"
+  ],
   "rewards": [
    "Book of Specialisation / 2 очки (?)"
+  ],
+  "rewards_en": [
+   "Book of Specialisation / 2 points (?)"
   ]
  },
  "Dreadnought": {
   "act": 2,
   "tips": [
    "Бос Jamanra, the Abomination — кінець акту"
+  ],
+  "tips_en": [
+   "Boss: Jamanra, the Abomination: end of the act"
   ],
   "rewards": []
  },
@@ -517,8 +791,14 @@
   "tips": [
    "Trial of Chaos — другий Ascendancy Trial (Inscribed Ultimatum)"
   ],
+  "tips_en": [
+   "Trial of Chaos: second Ascendancy Trial (Inscribed Ultimatum)"
+  ],
   "rewards": [
    "Очки асцендансі"
+  ],
+  "rewards_en": [
+   "Ascendancy points"
   ]
  },
  "The Trial of Chaos": {
@@ -526,8 +806,14 @@
   "tips": [
    "Trial of Chaos — другий Ascendancy Trial (Inscribed Ultimatum)"
   ],
+  "tips_en": [
+   "Trial of Chaos: second Ascendancy Trial (Inscribed Ultimatum)"
+  ],
   "rewards": [
    "Очки асцендансі"
+  ],
+  "rewards_en": [
+   "Ascendancy points"
   ]
  },
  "The Hideaway": {
@@ -535,12 +821,18 @@
   "tips": [
    "Місто Акту 5: Varric і квести"
   ],
+  "tips_en": [
+   "Act 5 town: Varric and quests"
+  ],
   "rewards": []
  },
  "All That Remains": {
   "act": 6,
   "tips": [
    "Місто Акту 6"
+  ],
+  "tips_en": [
+   "Act 6 town"
   ],
   "rewards": []
  }

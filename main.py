@@ -167,7 +167,7 @@ class Plugin:
         elif key == "scale" and isinstance(value, (int, float)) and 0.5 <= value <= 2:
             st[key] = float(value)
         else:
-            return _err("невідоме налаштування")
+            return _err(_t("невідоме налаштування"))
         P.save_json(os.path.join(P.DATA, "overlay.json"), st)
         self.ovl_last = None
         ev = getattr(self, "ovl_wake", None)
@@ -379,7 +379,7 @@ class Plugin:
             return c[1]                                     # той самий предмет ще раз — без нових запитів
         item = IT.parse_item(text)
         res = PR.price_item(item, self._league())
-        res["title"] = item.get("name") or item.get("base") or "Предмет"
+        res["title"] = item.get("name") or item.get("base") or _t("Предмет")
         res["t"] = int(time.time())
         self.last_price = res
         if res.get("ok"):

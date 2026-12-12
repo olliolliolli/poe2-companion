@@ -5,6 +5,8 @@
 """
 import re
 
+from i18n import t as _t
+
 SEP = "--------"
 NUM = re.compile(r"[+-]?\d+(?:\.\d+)?")
 TAGS = re.compile(r"\s*\((implicit|rune|enchant|desecrated|fractured|crafted|augmented)\)\s*$", re.I)
@@ -25,10 +27,17 @@ SLOTS = {
 }
 WEAPONS = ("mace", "sword", "axe", "bow", "crossbow", "wand", "stave", "staff", "quarterstave", "spear",
            "sceptre", "dagger", "claw", "flail", "talisman")
-SLOT_UA = {"Weapon1": "зброя", "Weapon2": "друга рука", "Offhand1": "друга рука", "Offhand2": "друга рука",
-           "Helm1": "шолом", "BodyArmour1": "броня", "Gloves1": "рукавиці", "Boots1": "чоботи",
-           "Amulet1": "амулет", "Ring1": "кільце", "Ring2": "кільце", "Belt1": "пояс",
-           "Flask1": "фласка", "Charm1": "чарм"}
+
+
+def _slot_ua(inv_id):
+    names = {"Weapon1": _t("зброя"), "Weapon2": _t("друга рука"), "Offhand1": _t("друга рука"),
+             "Offhand2": _t("друга рука"), "Helm1": _t("шолом"), "BodyArmour1": _t("броня"),
+             "Gloves1": _t("рукавиці"), "Boots1": _t("чоботи"), "Amulet1": _t("амулет"),
+             "Ring1": _t("кільце"), "Ring2": _t("кільце"), "Belt1": _t("пояс"),
+             "Flask1": _t("фласка"), "Charm1": _t("чарм")}
+    return names.get(inv_id, inv_id)
+
+
 STOP = {"to", "of", "the", "a", "an", "and", "your", "with", "for", "per", "increased", "reduced", "more",
         "less", "additional", "adds", "gain", "gains", "on", "in", "while", "by", "is", "are", "you"}
 
@@ -161,51 +170,53 @@ def _desired(note):
 
 def evaluate(item, build, level=None):
     """Вердикт для тосту: {verdict, title, lines[]}. verdict: good / ok / no / gem / unknown."""
-    name = item.get("name") or item.get("base") or "Предмет"
+    name = item.get("name") or item.get("base") or _t("Предмет")
     cls = (item.get("cls") or "").lower()
     lines = []
     if cls == "waystones":
         import waystones as WS
         return WS.evaluate(item, build)
     if not build:
-        return {"verdict": "unknown", "title": name, "lines": ["Немає білда для порівняння — встанови білд у «Білди»"]}
+        return {"verdict": "unknown", "title": name, "lines": [_t("Немає білда для порівняння — встанови білд у «Білди»")]}
     if "gem" in cls:
         raw = (item.get("name") or item.get("base") or "").lower()
         if "uncut" in cls or "uncut" in raw:
-            return {"verdict": "unknown", "title": name, "lines": ["Неогранений гем — вибери в ньому скіл з білда"]}
+            return {"verdict": "unknown", "title": name, "lines": [_t("Неогранений гем — вибери в ньому скіл з білда")]}
         g = re.sub(r"[^a-z ]", "", re.sub(r"\bsupport\b", "", raw)).split()
         for s_ in build.get("skills") or []:
             d = s_ if isinstance(s_, dict) else {"id": s_}
             sups = [x if isinstance(x, str) else x.get("id", "") for x in d.get("support_skills") or []]
-            for gid, kind in [(d.get("id", ""), "скіл")] + [(x, "сапорт") for x in sups]:
+            for gid, kind in [(d.get("id", ""), _t("скіл"))] + [(x, _t("сапорт")) for x in sups]:
                 ids = _gem_id_name(gid).split()
                 if g and ids and (ids == g or ids[:len(g)] == g or g[:len(ids)] == ids):
                     a, b = _interval(d)
                     return {"verdict": "gem", "title": name,
-                            "lines": [f"Є в білді ({kind}), рівні {a}–{b}" if b < 100 else f"Є в білді ({kind}), з {a} рівня"]}
-        return {"verdict": "unknown", "title": name, "lines": ["Не знайшов у білді (назви можуть відрізнятися)"]}
+                            "lines": [_t("Є в білді ({kind}), рівні {a}–{b}", kind=kind, a=a, b=b) if b < 100
+                                      else _t("Є в білді ({kind}), з {a} рівня", kind=kind, a=a)]}
+        return {"verdict": "unknown", "title": name, "lines": [_t("Не знайшов у білді (назви можуть відрізнятися)")]}
     slots = _slots_for(cls)
     if not slots:
-        return {"verdict": "unknown", "title": name, "lines": [f"Не знаю, у який слот: {item.get('cls')}"]}
+        return {"verdict": "unknown", "title": name, "lines": [_t("Не знаю, у який слот: {cls}", cls=item.get("cls"))]}
     cands = [g for g in build.get("inventory_slots") or build.get("items") or []
              if isinstance(g, dict) and g.get("inventory_id") in slots]
     g = _pick(cands, item, level)
     if g is None:
-        return {"verdict": "unknown", "title": name, "lines": ["Білд не має порад для цього слота"]}
-    slot = SLOT_UA.get(g.get("inventory_id"), g.get("inventory_id"))
+        return {"verdict": "unknown", "title": name, "lines": [_t("Білд не має порад для цього слота")]}
+    slot = _slot_ua(g.get("inventory_id"))
     uniq = (g.get("unique_name") or "").strip()
     base, want = _desired(g.get("additional_text") or "")
     verdict = "ok"
     if uniq:
         if uniq.lower() == (item.get("name") or "").lower():
             verdict = "good"
-            lines.append(f"Рекомендує автор білда: {slot}")
+            lines.append(_t("Рекомендує автор білда: {slot}", slot=slot))
         else:
-            lines.append(f"Для «{slot}» автор радить унікальний «{uniq}»")
+            lines.append(_t("Для «{slot}» автор радить унікальний «{uniq}»", slot=slot, uniq=uniq))
     if base:
-        lines.append(f"База як у гайді ({base})" if _base_ok(base, item.get("base") or "") else f"Гайд радить базу: {base}")
+        lines.append(_t("База як у гайді ({base})", base=base) if _base_ok(base, item.get("base") or "")
+                     else _t("Гайд радить базу: {base}", base=base))
     if item.get("unidentified"):
-        lines.append("Не ідентифіковано — моди невідомі")
+        lines.append(_t("Не ідентифіковано — моди невідомі"))
     elif want:
         def hit(w):
             ww = _words(w)
@@ -213,16 +224,17 @@ def evaluate(item, build, level=None):
                 return False
             return any(len(ww & _words(m)) >= min(2, len(ww)) for m in item["mods"])
         have = [w for w in want if hit(w)]
-        lines.append(f"Бажані моди: {len(have)} з {len(want)}" + (f" ({', '.join(h[:28] for h in have[:3])})" if have else ""))
+        lines.append(_t("Бажані моди: {n} з {total}", n=len(have), total=len(want)) +
+                     (f" ({', '.join(h[:28] for h in have[:3])})" if have else ""))
         strong = [w for w in have if len(_words(w)) >= 2]
         if not uniq and len(strong) >= max(2, (len(want) + 1) // 2):
             verdict = "good"
     if item.get("req") and level and item["req"] > level:
-        lines.append(f"Одягнеш з {item['req']} рівня (зараз {level})")
+        lines.append(_t("Одягнеш з {req} рівня (зараз {level})", req=item["req"], level=level))
     if item.get("corrupted"):
-        lines.append("Corrupted — змінити не можна")
+        lines.append(_t("Corrupted — змінити не можна"))
     if not lines:
-        lines.append(f"Слот: {slot}. Автор білда не дав порад до модів")
+        lines.append(_t("Слот: {slot}. Автор білда не дав порад до модів", slot=slot))
     return {"verdict": verdict, "title": name, "lines": lines, "slot": slot}
 
 
