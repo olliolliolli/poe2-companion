@@ -21,6 +21,9 @@ import poe2c as P  # noqa: E402
 import items as IT  # noqa: E402
 import pricing as PR  # noqa: E402
 import i18n as I18N  # noqa: E402
+import r3watch as R3  # noqa: E402
+import tipocr as TO  # noqa: E402
+import pob as POB  # noqa: E402
 from i18n import t as _t  # noqa: E402,F401
 
 P.set_home(decky.DECKY_USER_HOME)
@@ -265,8 +268,13 @@ class Plugin:
                             view = ("", [])              # сховати, але процес не чіпати
                     tick += 1
                     title, lines = view
-                    msg = {"title": title, "lines": lines, "show": bool(title or lines) and focus == int(P.APPID),
-                           "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0)}
+                    note = getattr(self, "ovl_note", None)
+                    if note and note.get("until", 0) < time.time():
+                        note = self.ovl_note = None
+                    msg = {"title": title, "lines": lines,
+                           "show": bool(title or lines or note) and focus == int(P.APPID),
+                           "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0),
+                           "note": {k: note[k] for k in ("title", "lines", "verdict")} if note else None}
                     if self.ovl is not None and msg != getattr(self, "ovl_last", None):
                         self.ovl.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
                         await self.ovl.stdin.drain()
@@ -308,6 +316,193 @@ class Plugin:
         st["enabled"] = bool(on)
         P.save_json(os.path.join(P.DATA, "items.json"), st)
         return _ok(enabled=st["enabled"])
+
+    async def set_r3_compare(self, on):
+        st = self._item_settings()
+        st["r3"] = bool(on)
+        P.save_json(os.path.join(P.DATA, "items.json"), st)
+        return _ok(r3=st["r3"])
+
+    # ---------------- порівняння з надітим на R3: знімок gamescope → розпізнавання тултіпів → PoB2
+
+    def _tessdir(self):
+        d = os.path.join(getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.abspath(__file__))), "bin", "tessdata")
+        return d if os.path.isfile(os.path.join(d, "eng.traineddata")) else None
+
+    async def _r3_loop(self):
+        """Тримає відкритими віртуальні пади Steam, поки йде гра; номери event змінюються — перепошук кожні 3 с."""
+        self.r3_fds = {}
+        loop = asyncio.get_event_loop()
+        while True:
+            try:
+                st = await _run(self._item_settings)
+                want = st.get("r3", True) and await _run(P.game_running)
+                pads = await _run(R3.find_pads) if want else []
+                pob = getattr(self, "pob", None)
+                if pob is not None:
+                    if want and not pob.ready and not getattr(self, "pob_starting", False):
+                        self.pob_starting = True
+                        asyncio.get_event_loop().create_task(self._pob_start())
+                    elif not want and (pob.ready or pob.proc is not None):
+                        await pob.stop()
+                for path in list(self.r3_fds):
+                    if path not in pads:
+                        self._r3_close(path)
+                for path in pads:
+                    if path in self.r3_fds:
+                        continue
+                    try:
+                        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                    except OSError as e:
+                        decky.logger.warning(f"R3: {path}: {e!r}")
+                        continue
+                    self.r3_fds[path] = fd
+                    loop.add_reader(fd, self._r3_read, path)
+            except Exception as e:  # noqa: BLE001
+                decky.logger.warning(f"R3: {e!r}")
+            await asyncio.sleep(3)
+
+    async def _pob_start(self):
+        try:
+            await self.pob.start()
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"PoB: {e!r}")
+        finally:
+            self.pob_starting = False
+
+    def _r3_close(self, path):
+        fd = getattr(self, "r3_fds", {}).pop(path, None)
+        if fd is None:
+            return
+        try:
+            asyncio.get_event_loop().remove_reader(fd)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+    def _r3_read(self, path):
+        fd = self.r3_fds.get(path)
+        if fd is None:
+            return
+        try:
+            data = os.read(fd, R3.EVENT.size * 64)
+        except BlockingIOError:
+            return
+        except OSError:
+            self._r3_close(path)                       # пад зник (гру закрили) — цикл знайде новий
+            return
+        if not data:
+            self._r3_close(path)
+            return
+        if R3.presses(data) and not getattr(self, "r3_busy", False) and time.time() - getattr(self, "r3_t", 0) > 1.0:
+            self.r3_t = time.time()
+            self.r3_busy = True
+            asyncio.get_event_loop().create_task(self._r3_handle())
+
+    async def _r3_shot(self, path):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
+        env["DISPLAY"] = ":0"
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        proc = await asyncio.create_subprocess_exec("gamescopectl", "screenshot", path, stdout=asyncio.subprocess.DEVNULL,
+                                                    stderr=asyncio.subprocess.DEVNULL, env=env)
+        await asyncio.wait_for(proc.wait(), 5)
+        size = -1
+        for _ in range(60):                            # gamescope дописує файл асинхронно — чекаємо стабільний розмір
+            cur = os.path.getsize(path) if os.path.exists(path) else 0
+            if cur and cur == size:
+                return True
+            size = cur
+            await asyncio.sleep(0.05)
+        return os.path.exists(path) and os.path.getsize(path) > 0
+
+    async def _r3_handle(self):
+        shot = f"/tmp/p2c_r3_{os.getpid()}.png"
+        try:
+            if await _run(self._focused_app) != int(P.APPID):
+                return
+            tess = self._tessdir()
+            if not tess:
+                decky.logger.warning("R3: нема bin/tessdata/eng.traineddata")
+                return
+            await asyncio.sleep(0.7)                   # тултіп порівняння з'являється з анімацією
+            if not await self._r3_shot(shot):
+                return
+            res = await _run(TO.analyze, shot, tess)
+            if not res:
+                return                                 # на кадрі нема порівняння (R3 перемикає режими гри)
+            out = await self._r3_compare(res)
+            out["t"] = int(time.time())
+            self.last_item = out
+            await self._r3_show(out)
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"R3: {e!r}")
+        finally:
+            self.r3_busy = False
+            try:
+                os.remove(shot)                        # 3–4 МБ у /tmp (це RAM)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _item_name(text):
+        lines = [ln for ln in (text or "").splitlines() if ln and not ln.startswith(("Rarity:", "----"))]
+        return lines[0].title() if lines else _t("Предмет")
+
+    async def _r3_compare(self, res):
+        """Порівняння через PoB2; поки PoB недоступний — чесно кажемо, що бачимо, без вигаданих цифр."""
+        name = self._item_name(res["item"])
+        eq = res["equipped"][0] if res.get("equipped") else None
+        pob = getattr(self, "pob", None)
+        if pob is not None:
+            try:
+                return await self._pob_compare(pob, res["item"], eq, name)
+            except Exception as e:  # noqa: BLE001
+                decky.logger.warning(f"PoB: {e!r}")
+        return {"verdict": "unknown", "title": name, "kind": "compare",
+                "lines": [_t("Замість: {eq}", eq=self._item_name(eq)) if eq else _t("Надітий предмет не розпізнано"),
+                          _t("Розрахунок Path of Building ще недоступний")]}
+
+    async def _pob_compare(self, pob, item, eq, name):
+        """Синтез збірки з активного білда (клас і рівень — з журналу гри) і розрахунок PoB2: новий ↔ надітий."""
+        st = await _run(self._now_state)
+        level, cls = st.get("level") or 1, st.get("cls")
+        data, bname, _file, _staged = await _run(P._build_for, level, P.locate()["docs"], cls)
+        if not data:
+            return {"verdict": "unknown", "title": name, "kind": "compare",
+                    "lines": [_t("Немає білда для розрахунку — встанови білд у «Білди»")]}
+        if not pob.ready and not await pob.start():
+            raise RuntimeError("PoB не стартував")
+        syn = await pob.ensure_build(data, level, cls)
+        if syn.get("unknownGems"):
+            decky.logger.info(f"PoB: невідомі геми {syn['unknownGems'][:6]}")
+        res = await pob.compare(item, eq)
+        if res.get("error"):
+            raise RuntimeError(res["error"])
+        v = {"better": "good", "worse": "no", "sidegrade": "ok"}.get(res.get("verdict"), "unknown")
+        return {"verdict": v, "title": name, "kind": "compare", "lines": list(res.get("summary") or [])[:3],
+                "build": bname or ""}
+
+    def _ovl_visible(self):
+        cfg = self._ovl_settings()
+        proc = getattr(self, "ovl", None)
+        return bool(cfg.get("enabled") and proc is not None and proc.returncode is None and not self._perf_overlay_on())
+
+    async def _r3_show(self, out):
+        """Унизу екрана через оверлей; якщо оверлей не видно (вимкнений або лічильник FPS) — тостом."""
+        if await _run(self._ovl_visible):
+            self.ovl_note = {"title": out["title"], "lines": out["lines"][:3], "verdict": out["verdict"],
+                             "until": time.time() + 9}
+            ev = getattr(self, "ovl_wake", None)
+            if ev:
+                ev.set()
+        else:
+            await decky.emit("p2c_item", out)
 
     async def set_price_check(self, on):
         st = self._item_settings()
@@ -475,6 +670,10 @@ class Plugin:
         self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
         self.ovl = None
         self.ovl_task = asyncio.get_event_loop().create_task(self._ovl_loop())
+        pob = POB.PobServer(os.path.join(getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.abspath(__file__))),
+                                         "bin", "pob"), log=decky.logger.info)
+        self.pob = pob if pob.available() else None
+        self.r3_task = asyncio.get_event_loop().create_task(self._r3_loop())
         try:
             r = await _run(P.migrate_filter_name)
             if r and r not in ("later", "renamed"):
@@ -497,7 +696,14 @@ class Plugin:
         return _ok(lang=code)
 
     async def _unload(self):
-        for name in ("clip_task", "ovl_task"):
+        for path in list(getattr(self, "r3_fds", {})):
+            self._r3_close(path)
+        if getattr(self, "pob", None) is not None:
+            try:
+                await self.pob.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        for name in ("clip_task", "ovl_task", "r3_task"):
             t = getattr(self, name, None)
             if t:
                 t.cancel()

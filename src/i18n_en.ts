@@ -201,6 +201,12 @@ const EN: Record<string, string> = {
   "Білди": "Builds",
   "Предмети": "Items",
   "Ціни": "Prices",
+  "Порівняння з надітим на R3": "Compare with equipped on R3",
+  "У грі наведи на предмет і натисни R3 — гра покаже порівняння, а внизу екрана плагін напише, чи краще він за надітий і на скільки (розрахунок Path of Building).": "In game, point at an item and press R3 — the game shows the comparison, and the plugin writes at the bottom of the screen whether it beats your equipped item and by how much (Path of Building calculation).",
+  "✓ Краще": "✓ Better",
+  "≈ Бокова зміна": "≈ Sidegrade",
+  "✗ Гірше": "✗ Worse",
+  "🔍 Порівняння": "🔍 Comparison",
 };
 
 export default EN;

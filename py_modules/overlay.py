@@ -25,7 +25,7 @@ OPACITY = 0xFFFFFFFE        # трохи нижче за повну: видим�
 GOLD = (0.83, 0.68, 0.38)
 RED = (0.88, 0.21, 0.17)
 BONE = (0.91, 0.86, 0.77)
-state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0}
+state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0, "note": None}
 
 
 def xprop(xid, name, val):
@@ -87,11 +87,54 @@ def draw(w, cr):
     cr.set_operator(cairo.OPERATOR_SOURCE)
     cr.set_source_rgba(0, 0, 0, 0)
     cr.paint()
-    if not state["show"] or not (state["title"] or state["lines"]):
+    if not state["show"]:
         return False
     cr.set_operator(cairo.OPERATOR_OVER)
     W, H = w.get_allocated_width(), w.get_allocated_height()
     k = max(0.6, H / 1200.0) * float(state.get("scale") or 1.0)
+    if state.get("note"):
+        _draw_note(cr, W, H, k, state["note"])
+    if state["title"] or state["lines"]:
+        _draw_panel(cr, W, H, k)
+    return False
+
+
+VERDICT_RGB = {"good": (0.45, 0.80, 0.40), "no": (0.88, 0.21, 0.17), "ok": (0.83, 0.68, 0.38)}
+
+
+def _draw_note(cr, W, H, k, note):
+    """Результат порівняння (R3) — унизу по центру, над підказками кнопок гри; рамка кольору вердикту."""
+    fs, ts, pad, box_w = 19 * k, 22 * k, 13 * k, 640 * k
+    lines = [str(x) for x in (note.get("lines") or [])][:3]
+    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(fs)
+    lh = fs * 1.35
+    h = pad * 2 + ts * 1.4 + lh * len(lines)
+    x, y = (W - box_w) / 2, H - h - 150 * k
+    col = VERDICT_RGB.get(note.get("verdict"), GOLD)
+    cr.set_source_rgba(0.07, 0.03, 0.03, 0.9)
+    cr.rectangle(x, y, box_w, h)
+    cr.fill()
+    cr.set_source_rgba(*col, 0.95)
+    cr.set_line_width(max(1.5, 2.5 * k))
+    cr.rectangle(x + 1, y + 1, box_w - 2, h - 2)
+    cr.stroke()
+    cr.select_font_face("Serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(ts)
+    cr.set_source_rgb(*col)
+    cr.move_to(x + pad, y + pad + ts)
+    cr.show_text(_cut(cr, str(note.get("title") or ""), box_w - 2 * pad))
+    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(fs)
+    cy = y + pad + ts * 1.4
+    for ln in lines:
+        cr.set_source_rgb(*BONE)
+        cr.move_to(x + pad, cy + fs)
+        cr.show_text(_cut(cr, ln, box_w - 2 * pad))
+        cy += lh
+
+
+def _draw_panel(cr, W, H, k):
     fs, ts, pad, box_w = 19 * k, 22 * k, 13 * k, 480 * k
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(fs)
@@ -128,14 +171,13 @@ def draw(w, cr):
         cr.move_to(x + pad, cy + fs)
         cr.show_text(r)
         cy += lh
-    return False
 
 
 win.connect("draw", draw)
 
 
 def _opacity():
-    if not (state["show"] and (state["title"] or state["lines"])):
+    if not (state["show"] and (state["title"] or state["lines"] or state.get("note"))):
         return 0
     return OPACITY
 
@@ -159,7 +201,7 @@ def split_lines(data):
 
 def apply(msg):
     was = _opacity()
-    state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale")})
+    state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale", "note")})
     now = _opacity()
     if now != was:
         xprop(xid, "_NET_WM_WINDOW_OPACITY", now)   # 0 — gamescope шар не малює

@@ -1200,13 +1200,15 @@ function PricesTab() {
 
 type ItemRes = { verdict: "good" | "ok" | "no" | "gem" | "unknown"; title: string; lines: string[]; slot?: string; build?: string; t?: number; kind?: string };
 const MAP_VERDICT: Record<string, string> = { good: "✅ Безпечна мапа", ok: "🟡 Обережно", no: "⛔ Небезпечна мапа" };
+const CMP_VERDICT: Record<string, string> = { good: "✓ Краще", ok: "≈ Бокова зміна", no: "✗ Гірше", unknown: "🔍 Порівняння" };
 const verdictOf = (r: ItemRes) => {
-  const v = r.kind === "waystone" ? MAP_VERDICT[r.verdict] : VERDICT[r.verdict];
+  const v = r.kind === "waystone" ? MAP_VERDICT[r.verdict] : r.kind === "compare" ? CMP_VERDICT[r.verdict] : VERDICT[r.verdict];
   return v ? t(v) : r.verdict;
 };
 type PriceRes = { ok: boolean; title?: string; text: string; detail?: string; url?: string; total?: number; source?: string; wait?: number };
-type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
+type ItemSt = { enabled?: boolean; r3?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
 const setPriceCheck = callable<[boolean], Res<{ price: boolean }>>("set_price_check");
+const setR3Compare = callable<[boolean], Res<{ r3: boolean }>>("set_r3_compare");
 const itemSettings = callable<[], Res<ItemSt>>("item_settings");
 const setItemCompare = callable<[boolean], Res<{ enabled: boolean }>>("set_item_compare");
 const l4Backup = callable<[unknown], Res<{ backup: any }>>("l4_backup");
@@ -1384,6 +1386,18 @@ function ItemsTab() {
         <FButton style={btn} onClick={() => run(async () => { await setItemCompare(!st?.enabled); })}>
           {st?.enabled ? t("Вимкнути порівняння") : t("Увімкнути порівняння")}
         </FButton>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <PToggle
+          label={t("Порівняння з надітим на R3")}
+          checked={st?.r3 ?? true}
+          onChange={(v) => run(async () => { await setR3Compare(v); })}
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div style={{ ...muted, marginTop: 2 }}>
+          {t("У грі наведи на предмет і натисни R3 — гра покаже порівняння, а внизу екрана плагін напише, чи краще він за надітий і на скільки (розрахунок Path of Building).")}
+        </div>
       </PanelSectionRow>
       <PanelSectionRow>
         <PToggle
