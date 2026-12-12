@@ -1493,11 +1493,6 @@ function Content() {
         {st && tab === "builds" && <BuildsTab st={st} reload={reload} />}
         {tab === "items" && <ItemsTab />}
         {tab === "prices" && <PricesTab />}
-        <PanelSectionRow>
-          <div style={{ ...muted, fontSize: 10, marginTop: 12, opacity: 0.7 }}>
-            Неофіційний помічник, не пов'язаний із Grinding Gear Games. Фільтри — NeverSink (MIT), ціни — poe.ninja.
-          </div>
-        </PanelSectionRow>
       </PanelSection>
     </div>
   );
