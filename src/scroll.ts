@@ -29,12 +29,13 @@ function blockBottom(target: HTMLElement, root: HTMLElement): number {
   return bottom;
 }
 
-export function useGamepadScroll(root: { current: HTMLDivElement | null }, ready: boolean) {
+export function useGamepadScroll(root: { current: HTMLDivElement | null }, ready: boolean, fallback?: () => HTMLElement | null) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
     let raf = 0;
     let touch = false;                                      // дотик — не геймпад: прокрутку не чіпаємо
+    let lastFocus: HTMLElement | null = null;
     const lastFocusable = () => {
       const all = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
       return { first: all[0], last: all[all.length - 1] };
@@ -61,6 +62,7 @@ export function useGamepadScroll(root: { current: HTMLDivElement | null }, ready
     const onFocus = (e: FocusEvent) => {
       if (touch) return;
       const t = e.target as HTMLElement;
+      lastFocus = t;
       cancelAnimationFrame(raf);
       // одразу після власного scrollIntoView Steam — однією плавною анімацією до потрібної межі
       raf = requestAnimationFrame(() => adjust(t, true));
@@ -77,12 +79,28 @@ export function useGamepadScroll(root: { current: HTMLDivElement | null }, ready
         })
       : null;
     ro?.observe(el);
+    // елемент у фокусі зник (змінився вміст вкладки) — повертаємо фокус на активну вкладку,
+    // інакше Steam лишає його на body і геймпад «не гортає»
+    const mo = new MutationObserver(() => {
+      const doc = el.ownerDocument;
+      if (!lastFocus || lastFocus.isConnected || !doc.hasFocus()) return;
+      const a = doc.activeElement as HTMLElement | null;
+      if (a && a !== doc.body && a.isConnected) {
+        lastFocus = el.contains(a) ? a : null;      // Steam сам перевів фокус — запам'ятовуємо новий
+        return;
+      }
+      lastFocus = null;
+      const to = fallback?.() ?? Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).find((x) => x.offsetParent !== null);
+      to?.focus();
+    });
+    mo.observe(el, { childList: true, subtree: true });
     el.addEventListener("focusin", onFocus);
     el.addEventListener("pointerdown", onPointer, true);
     return () => {
       el.removeEventListener("focusin", onFocus);
       el.removeEventListener("pointerdown", onPointer, true);
       ro?.disconnect();
+      mo.disconnect();
       cancelAnimationFrame(raf);
     };
   }, [ready]);

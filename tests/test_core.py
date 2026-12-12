@@ -106,7 +106,8 @@ class CoreTests(unittest.TestCase):
         with open(p, "w") as f:
             json.dump({"name": "Ice Shot"}, f)
         self.assertEqual(P.downloads()[0]["name"], "Ice Shot")
-        self.assertEqual(P.import_download(p, self.docs)["file"], "Ice Shot.build")
+        self.assertEqual(P.import_download(p, self.docs)["builds"][0]["file"], "Ice Shot.build")
+        self.assertEqual(P.downloads(), [])               # уже встановлене не показуємо
         outside = os.path.join(self.tmp, "x.build")
         with open(outside, "w") as f:
             f.write("{}")
@@ -186,6 +187,161 @@ class CoreTests(unittest.TestCase):
     def test_prices_kind_whitelist(self):
         with self.assertRaises(RuntimeError):
             P.prices("../x")
+
+    def _dl(self):
+        dl = os.path.join(self.tmp, "Downloads")
+        os.makedirs(dl, exist_ok=True)
+        return dl
+
+    def test_mobalytics_zip_and_filter_bundle(self):
+        import zipfile
+        dl = self._dl()
+        z = os.path.join(dl, "[1.0] Trinity Cyclone - Duelist.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            for i, stage in enumerate(("Act 1", "Endgame")):
+                f.writestr(f"{stage} - Trinity.build", json.dumps(
+                    {"name": f"{stage} - Trinity", "author": "Ronarray", "ascendancy": "Duelist1",
+                     "link": "https://mobalytics.gg/poe-2/builds/x"}))
+            f.writestr("../evil.build", json.dumps({"name": "evil"}))
+            f.writestr("readme.txt", "x")
+        flt = os.path.join(dl, "config.filter")
+        with open(flt, "w") as f:
+            f.write("# NeverSink's filter\nShow\n  Rarity Unique\n")
+        items = P.downloads()
+        kinds = sorted(i["kind"] for i in items)
+        self.assertEqual(kinds, ["filter", "zip"])
+        r = P.import_bundle([z, flt], self.docs)
+        files = sorted(b["file"] for b in r["builds"])
+        self.assertIn("Act 1 - Trinity.build", files)
+        self.assertIn("evil.build", files)                 # лише ім'я, без ../
+        self.assertFalse(os.path.exists(os.path.join(self.docs, "evil.build")))
+        self.assertEqual(r["filter"], "Build-Ronarray")
+        self.assertEqual(r["command"], "/itemfilter Build-Ronarray")
+        self.assertTrue(os.path.isfile(os.path.join(self.docs, "Build-Ronarray.filter")))
+        self.assertEqual(P.list_builds(self.docs)[0]["class"], "Master at Arms")
+        # повторне встановлення — перезапис, не «(2)»
+        os.utime(z, (1, 2))
+        P.import_bundle([z], self.docs)
+        self.assertEqual(len(P.list_builds(self.docs)), 3)
+
+    def test_zip_limits_and_non_build_zip(self):
+        import zipfile
+        dl = self._dl()
+        big = os.path.join(dl, "many.zip")
+        with zipfile.ZipFile(big, "w") as f:
+            for i in range(P.MAX_ZIP_ENTRIES + 1):
+                f.writestr(f"{i}.build", "{}")
+        other = os.path.join(dl, "Optiscaler.zip")
+        with zipfile.ZipFile(other, "w") as f:
+            f.writestr("a.dll", "x")
+        self.assertEqual(P.downloads(), [])
+        with self.assertRaises(RuntimeError):
+            P.import_bundle([big], self.docs)
+
+    def test_bad_filter_rejected(self):
+        dl = self._dl()
+        p = os.path.join(dl, "x.filter")
+        with open(p, "w") as f:
+            f.write("<html>nope</html>")
+        self.assertEqual(P.downloads(), [])
+        with self.assertRaises(RuntimeError):
+            P.import_bundle([p], self.docs)
+
+    def test_ascendancy_fallback(self):
+        self.assertEqual(P.ascendancy_name("Duelist1"), "Master at Arms")
+        self.assertEqual(P.ascendancy_name("Spirit2"), "Spirit · асцендансі 2")
+
+    def test_game_filter_from_ini(self):
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w", encoding="utf-8-sig") as f:
+            f.write("[UI]\nitem_filter=Decky.filter\nitem_filter_loaded_successfully=Decky.filter\n")
+        self.assertEqual(P.game_filter(self.docs), {"selected": "Decky.filter", "loaded": "Decky.filter"})
+
+    def test_league_from_economy(self):
+        with mock.patch.object(P, "http_get", return_value=json.dumps(
+                [{"id": "HC X"}, {"id": "Conquerors of Wraeclast"}]).encode()):
+            self.assertEqual(P.league(), "Conquerors of Wraeclast")
+
+    def test_activate_filter_keeps_bom_and_keys(self):
+        ini = os.path.join(self.docs, "poe2_production_Config.ini")
+        with open(ini, "wb") as f:
+            f.write(b"\xef\xbb\xbf[DISPLAY]\nrenderer_type=DirectX12\n[UI]\nitem_filter=Other.filter\nfoo=1\n")
+        with open(os.path.join(self.docs, "Decky.filter"), "w") as f:
+            f.write("Show\n")
+        with mock.patch.object(P, "game_running", return_value=None):
+            P.activate_filter(None, self.docs)
+        raw = open(ini, "rb").read()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"item_filter=Decky.filter\nfoo=1", raw)
+        self.assertIn(b"renderer_type=DirectX12", raw)
+        self.assertTrue(os.path.isfile(ini + ".p2c.bak"))
+        with mock.patch.object(P, "game_running", return_value={"pid": 1, "t": 0}):
+            with self.assertRaises(RuntimeError):
+                P.activate_filter(None, self.docs)
+
+    def test_activate_filter_adds_ui_key(self):
+        ini = os.path.join(self.docs, "poe2_production_Config.ini")
+        with open(ini, "w", newline="") as f:
+            f.write("[UI]\r\nbar=2\r\n[AUDIO]\r\nx=1\r\n")
+        with open(os.path.join(self.docs, "Build-Ron.filter"), "w") as f:
+            f.write("Show\n")
+        with mock.patch.object(P, "game_running", return_value=None):
+            P.activate_filter("Build-Ron", self.docs)
+        txt = open(ini, newline="").read()
+        self.assertIn("[UI]\r\nbar=2\r\nitem_filter=Build-Ron.filter\r\n[AUDIO]", txt)
+
+    def test_status_reload_needed(self):
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w") as f:
+            f.write("item_filter=decky.FILTER\n")
+        with open(os.path.join(self.docs, "Decky.filter"), "w") as f:
+            f.write("Show\n")
+        with mock.patch.object(P, "game_running", return_value={"pid": 1, "t": 0}), \
+                mock.patch.object(P, "filter_latest", side_effect=RuntimeError("x")):
+            st = P.filter_status(self.docs)
+        self.assertTrue(st["active"] and st["running"] and st["reload_needed"])
+
+    def test_zip_then_filter_separately(self):
+        import zipfile
+        dl = self._dl()
+        z = os.path.join(dl, "b.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("Act 1.build", json.dumps({"name": "Act 1", "author": "Ronarray"}))
+        P.import_bundle([z], self.docs)
+        flt = os.path.join(dl, "config (1).filter")
+        with open(flt, "w") as f:
+            f.write("Show\n")
+        r = P.import_bundle([flt], self.docs)
+        self.assertEqual(r["filter"], "Build-Ronarray")
+        # оновлення NeverSink не губить фільтр під білд
+        with mock.patch.object(P, "fetch_filter", return_value=(b"x", "1.0")):
+            P.install_filter("1-REGULAR", "DEFAULT", self.docs)
+        self.assertEqual(P.load_json(os.path.join(P.DATA, "filter.json"))["custom"]["name"], "Build-Ronarray")
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w") as f:
+            f.write("item_filter=Build-Ronarray.filter\n")
+        with mock.patch.object(P, "game_running", return_value=None), \
+                mock.patch.object(P, "filter_latest", side_effect=RuntimeError("x")):
+            st = P.filter_status(self.docs)
+        self.assertTrue(st["custom_active"])
+        self.assertFalse(st["active"])
+
+    def test_corrupt_zip_does_not_break_list(self):
+        dl = self._dl()
+        with open(os.path.join(dl, "bad.zip"), "wb") as f:
+            f.write(b"PK\x03\x04garbage" * 10)
+        with open(os.path.join(dl, "ok.build"), "w") as f:
+            json.dump({"name": "ok"}, f)
+        self.assertEqual([d["name"] for d in P.downloads()], ["ok"])
+
+    def test_failed_file_not_offered_again(self):
+        dl = self._dl()
+        junk = os.path.join(dl, "junk.build")
+        open(junk, "w").close()
+        good = os.path.join(dl, "good.build")
+        with open(good, "w") as f:
+            json.dump({"name": "good"}, f)
+        r = P.import_bundle([junk, good], self.docs)
+        self.assertEqual(len(r["builds"]), 1)
+        self.assertEqual(len(r["errors"]), 1)
+        self.assertEqual(P.downloads(), [])
 
 
 if __name__ == "__main__":

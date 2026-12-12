@@ -54,21 +54,27 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    async def activate_filter(self, name=None):
+        try:
+            return _ok(**await _run(P.activate_filter, name))
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
     async def import_build(self, url):
         try:
             return _ok(build=await _run(P.import_build_url, url))
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
-    async def downloads(self):
+    async def downloads(self, since=0):
         try:
-            return _ok(files=await _run(P.downloads))
+            return _ok(files=await _run(P.downloads, None, int(since or 0)))
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
-    async def import_download(self, path):
+    async def import_bundle(self, paths):
         try:
-            return _ok(build=await _run(P.import_download, path))
+            return _ok(**await _run(P.import_bundle, list(paths or [])))
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
