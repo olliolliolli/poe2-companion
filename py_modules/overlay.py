@@ -36,7 +36,7 @@ RESCAN_S = 5.0
 GOLD = (0.83, 0.68, 0.38)
 RED = (0.88, 0.21, 0.17)
 BONE = (0.91, 0.86, 0.77)
-state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0}
+state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0, "note": None}
 # xid вікна mangoapp; pb — копія лічильника; box — його межі (x0, y0, x1, y1) на екрані
 mirror = {"xid": 0, "find_at": 0.0, "scan_at": 0.0, "raised_at": 0.0, "pb": None, "box": None}
 shown = {"opacity": 0}
@@ -256,6 +256,10 @@ def draw(w, cr):
         cr.paint()
     W, H = w.get_allocated_width(), w.get_allocated_height()
     k = max(0.6, H / 1200.0) * float(state.get("scale") or 1.0)
+    if state.get("note"):
+        _draw_note(cr, W, H, k, state["note"])
+    if not (state["title"] or state["lines"]):
+        return False
     fs, ts, pad, box_w = 19 * k, 22 * k, 13 * k, 560 * k
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(fs)
@@ -294,11 +298,61 @@ def draw(w, cr):
     return False
 
 
+VERDICT_RGB = {"good": (0.45, 0.80, 0.40), "no": (0.88, 0.21, 0.17), "ok": (0.83, 0.68, 0.38)}
+
+
+def _draw_note(cr, W, H, k, note):
+    """Картка після L4 (ціна предмета / вердикт вейстоуна) у стилі тултіпа PoE2: по центру внизу,
+    над підказками кнопок гри. Рамка — золота для ціни, колір вердикту для вейстоуна."""
+    fs, ts, ps, pad = 18 * k, 21 * k, 26 * k, 14 * k
+    fix = lambda t: str(t or "").replace("≈", "~").replace("→", "-")   # noqa: E731 — цих гліфів нема в шрифті cairo
+    lines = [fix(x) for x in (note.get("lines") or []) if x][:3]
+    big = fix(note.get("big"))
+    note = dict(note, title=fix(note.get("title")))
+    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(fs)
+    box_w = min(W - 40 * k, max(420 * k, max([cr.text_extents(x).x_advance for x in lines] or [0]) + 2 * pad))
+    lh = fs * 1.35
+    h = pad * 2 + ts * 1.4 + (ps * 1.35 if big else 0) + lh * len(lines)
+    x, y = (W - box_w) / 2, H - h - 120 * k
+    col = VERDICT_RGB.get(note.get("verdict"), GOLD)
+    cr.set_source_rgba(0.05, 0.03, 0.02, 0.92)
+    cr.rectangle(x, y, box_w, h)
+    cr.fill()
+    cr.set_source_rgba(*col, 0.95)
+    cr.set_line_width(max(1.5, 2 * k))
+    cr.rectangle(x + 1, y + 1, box_w - 2, h - 2)
+    cr.stroke()
+    cy = y + pad
+    cr.select_font_face("Serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(ts)
+    cr.set_source_rgb(*col)
+    title = _cut(cr, str(note.get("title") or ""), box_w - 2 * pad)
+    cr.move_to(x + (box_w - cr.text_extents(title).x_advance) / 2, cy + ts)
+    cr.show_text(title)
+    cy += ts * 1.4
+    if big:                                       # сама ціна — велика, золотом, по центру
+        cr.set_font_size(ps)
+        cr.set_source_rgb(*GOLD)
+        big = _cut(cr, big, box_w - 2 * pad)
+        cr.move_to(x + (box_w - cr.text_extents(big).x_advance) / 2, cy + ps)
+        cr.show_text(big)
+        cy += ps * 1.35
+    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(fs)
+    for ln in lines:
+        ln = _cut(cr, ln, box_w - 2 * pad)
+        cr.set_source_rgb(*BONE)
+        cr.move_to(x + (box_w - cr.text_extents(ln).x_advance) / 2, cy + fs)
+        cr.show_text(ln)
+        cy += lh
+
+
 win.connect("draw", draw)
 
 
 def _panel_on():
-    return bool(state["show"] and (state["title"] or state["lines"]))
+    return bool(state["show"] and (state["title"] or state["lines"] or state.get("note")))
 
 
 def _sync_opacity():
@@ -335,7 +389,7 @@ def split_lines(data):
 
 def apply(msg):
     was = _panel_on()
-    state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale")})
+    state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale", "note")})
     if _panel_on() == was:
         return
     if was:                                           # сховали панель — копію скидаємо й ховаємось одразу
