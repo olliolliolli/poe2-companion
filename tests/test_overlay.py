@@ -14,13 +14,17 @@ class OverlayView(unittest.TestCase):
         st = {"running": True, "zone": "Clearfell", "level": 5,
               "guide": {"act": 1, "tips": ["a", "b", "c"], "rewards": ["x"]},
               "stage": {"name": "Lvl 1-23 - Starter", "file": "f"},
-              "tracker": {"now": [{"name": "Spark"}], "soon": [{"from": 8, "name": "Flame Wall"}]}}
+              "tracker": {"now": [{"name": "Spark", "supports": ["Arc Support", "Pierce"]}, {"name": "Shroud", "supports": []}],
+                          "soon": [{"from": 8, "name": "Flame Wall", "supports": []},
+                                   {"from": 23, "name": "Spark", "supports": ["Overcharge"], "upgrade": True}]}}
         title, lines = P.overlay_view(st)
         self.assertEqual(title, "Акт 1 · Clearfell")
-        self.assertEqual(lines[:3], ["a", "b", "Нагорода: x"])
+        self.assertEqual(lines[:2], ["a", "Нагорода: x"])
         self.assertIn("Рівень 5 · Lvl 1-23", lines)
-        self.assertIn("Геми: Spark", lines)
-        self.assertIn("Скоро (з 8): Flame Wall", lines)
+        self.assertIn("• Spark: Arc Support, Pierce", lines)
+        self.assertIn("• Shroud", lines)
+        self.assertIn("Далі з 8: Flame Wall", lines)
+        self.assertIn("Далі з 23: Spark + сапорти Overcharge", lines)
 
     def test_map(self):
         st = {"running": True, "in_map": True, "zone": "Savannah", "level": 70,

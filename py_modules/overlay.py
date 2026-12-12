@@ -227,13 +227,17 @@ def _wrap(cr, text, width):
 def _place(W, H, k, box_w, h):
     """Куди поставити панель, щоб не налізла на скопійований лічильник FPS."""
     m = 16 * k
+    top = 8 * k                                   # у самому верху екрана
     left, right = m, W - box_w - m
     first, other = (right, left) if state["pos"] == "right" else (left, right)
     mb = mirror["box"] if mirror["pb"] is not None else None
     if not mb:
-        return first, 96 * k
+        return first, top
     below = mb[3] + 12 * k
-    for x, y in ((first, 96 * k), (first, below), (other, 96 * k), (other, below)):
+    beside = mb[2] + 12 * k                       # праворуч від лічильника FPS, теж угорі
+    for x, y in ((first, top), (beside, top), (other, top), (first, below), (other, below)):
+        if x < 0 or x + box_w > W:
+            continue
         clash = x < mb[2] and x + box_w > mb[0] and y < mb[3] and y + h > mb[1]
         if not clash and y + h <= H - m:
             return x, y
@@ -252,15 +256,15 @@ def draw(w, cr):
         cr.paint()
     W, H = w.get_allocated_width(), w.get_allocated_height()
     k = max(0.6, H / 1200.0) * float(state.get("scale") or 1.0)
-    fs, ts, pad, box_w = 19 * k, 22 * k, 13 * k, 480 * k
+    fs, ts, pad, box_w = 19 * k, 22 * k, 13 * k, 560 * k
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(fs)
     rows = []
-    for ln in state["lines"][:8]:
-        warn = str(ln).startswith(("Нагорода", "Скоро", "Reward", "Soon"))   # золотим (uk/en) — і перенесені частини теж
+    for ln in state["lines"][:14]:
+        warn = str(ln).startswith(("Нагорода", "Скоро", "Далі", "Reward", "Soon", "Next"))   # золотим (uk/en) — і перенесені частини теж
         for i, part in enumerate(_wrap(cr, str(ln), box_w - 3 * pad)):
             rows.append((("  " + part) if i else part, warn))
-    rows = rows[:10]
+    rows = rows[:18]
     lh = fs * 1.35
     h = pad * 2 + (ts * 1.4 if state["title"] else 0) + lh * len(rows)
     x, y = _place(W, H, k, box_w, h)

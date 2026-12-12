@@ -92,6 +92,30 @@ class ReviewFixes(unittest.TestCase):
         t30 = P.build_now(30, "Duelist", self.docs)          # етап 23-46: геми 1-го етапу не повертаються
         self.assertNotIn("Herald of Ash", [g["name"] for g in t30["now"]])
 
+    def test_default_attack_supports_and_stage_upgrades(self):
+        import json
+        import shutil
+        bp = os.path.join(self.docs, "BuildPlanner")
+        shutil.rmtree(bp)                                      # лише білд «U», без «T» з setUp
+        os.makedirs(bp)
+        link = "https://mobalytics.gg/poe-2/builds/u"
+        a = {"name": "Lvl 1-23 - U", "ascendancy": "Duelist1", "link": link,
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemChargedSlash",
+                         "support_skills": [{"id": "Metadata/Items/Gems/SupportGemMartialTempo"}]},
+                        {"id": "Metadata/Items/Gem/SkillGemPlayerDefault1HSword",
+                         "support_skills": [{"id": "Metadata/Items/Gems/SupportGemConcentratedEffect"}]}]}
+        b = {"name": "Lvl 23-46 - U", "ascendancy": "Duelist1", "link": link,
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemChargedSlash",
+                         "support_skills": [{"id": "Metadata/Items/Gems/SupportGemMartialTempo"},
+                                            {"id": "Metadata/Items/Gems/SupportGemPrimalArmament"}]}]}
+        P.save_build(json.dumps(a), "Lvl 1-23 - U", self.docs)
+        P.save_build(json.dumps(b), "Lvl 23-46 - U", self.docs)
+        t = P.build_now(20, "Duelist", self.docs)
+        now = {g["name"]: g["supports"] for g in t["now"]}
+        self.assertIn("Базова атака", now)                    # базова атака з сапортами — видно
+        up = [g for g in t["soon"] if g.get("upgrade")]
+        self.assertEqual([(g["name"], g["from"], g["supports"]) for g in up], [("Charged Slash", 23, ["Primal Armament"])])
+
     def test_ascendancy_name_as_class(self):
         self.assertIsNotNone(P.build_now(18, "Master at Arms", self.docs))
 

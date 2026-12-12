@@ -1167,7 +1167,14 @@ def _series(docs, file):
             if b.get("link") == me["link"] and b["file"] != file and _stage_lo(b.get("name")) > lo]
 
 
+def _is_default(d):
+    return "PlayerDefault" in str(d.get("id", "")).rsplit("/", 1)[-1]
+
+
 def _gem(d):
+    if _is_default(d):
+        return {"name": _t("Базова атака"), "default": True,
+                "supports": [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]}
     return {"name": gem_name(d.get("id", "")),
             "supports": [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]}
 
@@ -1182,7 +1189,8 @@ def build_now(level, cls=None, docs=None, ahead=6):
     if not data:
         return None
     skills = [s if isinstance(s, dict) else {"id": s} for s in data.get("skills") or []]
-    skills = [d for d in skills if not "PlayerDefault" in str(d.get("id", "")).rsplit("/", 1)[-1]]
+    # базова атака без сапортів нічого не каже — лишаємо лише з сапортами
+    skills = [d for d in skills if not _is_default(d) or d.get("support_skills")]
     timed = any(isinstance(d.get("level_interval"), (list, int, float)) for d in skills)
     if not staged and not timed:
         # повний білд без розкладу за рівнями (напр. експорт poe.ninja) — без «зараз/скоро» і без тостів
@@ -1198,18 +1206,32 @@ def build_now(level, cls=None, docs=None, ahead=6):
         elif level < a <= level + ahead:
             soon.append(e)
             seen.add(e["name"])
+    sups = {e["name"]: set(e["supports"]) for e in now + soon}
     for f in _series(docs, file):
         d2 = load_json(os.path.join(builds_dir(docs), f), None) or {}
+        m = RE_STAGE.search(os.path.splitext(f)[0])
+        stage_from = int(m.group(1)) if m else (65 if re.search(r"(?i)endgame", f) else None)
         for s in d2.get("skills") or []:
             d = s if isinstance(s, dict) else {"id": s}
-            if "PlayerDefault" in str(d.get("id", "")).rsplit("/", 1)[-1]:
+            if _is_default(d) and not d.get("support_skills"):
                 continue
             a, b = _interval(d)
+            if a <= 1 and stage_from:
+                a = stage_from                      # скіл на весь наступний етап — з початку етапу
             e = dict(_gem(d), **{"from": a, "to": b})
-            if e["name"] in seen or a <= 1 or a > level + ahead:
+            if e["name"] in seen:
+                # той самий скіл на наступному етапі з новими сапортами — показати лише нові, з початку того етапу
+                au = max(a, stage_from or 0)
+                new = [x for x in e["supports"] if x not in sups.get(e["name"], set())]
+                if new and level < au <= level + ahead:
+                    soon.append(dict(e, supports=new, upgrade=True, **{"from": au}))
+                    sups.setdefault(e["name"], set()).update(new)
+                continue
+            if a > level + ahead:
                 continue
             (now if a <= level <= b else soon).append(e)
             seen.add(e["name"])
+            sups[e["name"]] = set(e["supports"])
     gear = []
     for g in data.get("inventory_slots") or data.get("items") or []:
         if not isinstance(g, dict):
@@ -1429,7 +1451,7 @@ def prices(kind="Currency", lg=None):
 
 
 def overlay_view(st):
-    """Що показати на панелі: мапа / зона кампанії + етап білда. Коротко — 5–8 рядків."""
+    """Що показати на панелі: зона кампанії / мапа + етап білда: кожен скіл зараз із сапортами, що відкриється далі."""
     if not st.get("running"):
         return "", []
     title, lines = "", []
@@ -1444,7 +1466,7 @@ def overlay_view(st):
     elif st.get("guide"):
         g = st["guide"]
         title = _t("Акт {act} · {zone}", act=g["act"], zone=st.get("zone"))
-        lines += g.get("tips", [])[:2]
+        lines += g.get("tips", [])[:1]
         if g.get("rewards"):
             lines.append(_t("Нагорода: {items}", items=", ".join(g["rewards"][:2])))
     elif st.get("zone"):
@@ -1453,9 +1475,12 @@ def overlay_view(st):
         lines.append(_t("Рівень {n}", n=st["level"]) + (" " + _t("(останній відомий)") if st.get("level_guess") else "")
                      + (f" · {st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
     if t and not t.get("approx"):
-        now = [g["name"] for g in t.get("now") or []][:4]
-        if now:
-            lines.append(_t("Геми: {list}", list=", ".join(now)))
-        for g in (t.get("soon") or [])[:2]:
-            lines.append(_t("Скоро (з {lvl}): {name}", lvl=g["from"], name=g["name"]))
+        for g in (t.get("now") or [])[:5]:
+            lines.append(f"• {g['name']}" + (": " + ", ".join(g["supports"]) if g.get("supports") else ""))
+        for g in (t.get("soon") or [])[:4]:
+            if g.get("upgrade"):
+                what = _t("{skill} + сапорти {list}", skill=g["name"], list=", ".join(g["supports"]))
+            else:
+                what = g["name"] + (" + " + ", ".join(g["supports"]) if g.get("supports") else "")
+            lines.append(_t("Далі з {lvl}: {what}", lvl=g["from"], what=what))
     return title, lines

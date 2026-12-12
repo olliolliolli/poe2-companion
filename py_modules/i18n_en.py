@@ -146,4 +146,7 @@ EN = {
     "Для твого білда: ": "For your build: ",
     "Залежить від білда: ": "Depends on the build: ",
     "релізів на GitHub не знайдено": "no releases found on GitHub",
+    "Базова атака": "Basic attack",
+    "{skill} + сапорти {list}": "{skill} + supports {list}",
+    "Далі з {lvl}: {what}": "Next at {lvl}: {what}",
 }
