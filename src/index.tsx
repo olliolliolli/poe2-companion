@@ -1,0 +1,585 @@
+import {
+  Dropdown,
+  Field,
+  Focusable,
+  ModalRoot,
+  Navigation,
+  PanelSection,
+  PanelSectionRow,
+  TextField,
+  showModal,
+  staticClasses,
+  useQuickAccessVisible,
+} from "@decky/ui";
+import { callable, definePlugin, toaster } from "@decky/api";
+import { useEffect, useRef, useState } from "react";
+import { FaSkull } from "react-icons/fa";
+import { FButton } from "./fbutton";
+import { useGamepadScroll } from "./scroll";
+
+// ------------------------------------------------------------------ типи й виклики бекенда
+
+type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
+type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string };
+type FilterSt = { installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string };
+type Status = { install: string; compat: string; docs: string; client: string; filter: FilterSt; builds: BuildSum[] };
+type Plan = {
+  name: string; author: string; link: string; class: string; description: string;
+  skills: { name: string; lv: [number, number]; supports: string[]; note: string }[];
+  passive_stages: { lv: [number, number]; count: number }[];
+  passive_notes: { lv: [number, number]; note: string }[];
+  gear: { slot: string; lv: [number, number]; unique: string; note: string }[];
+  passives_total: number;
+};
+type Client = {
+  found: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
+  level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
+};
+type Prices = { league: string; primary: string; rates: Record<string, number>; lines: { id: string; name: string; value: number; change: number | null }[] };
+
+const getStatus = callable<[], Res<Status>>("status");
+const filterOptions = callable<[], Res<{ strictness: string[]; styles: string[]; name: string }>>("filter_options");
+const installFilter = callable<[string, string], Res<{ tag: string; first: boolean }>>("install_filter");
+const importBuild = callable<[string], Res<{ build: BuildSum }>>("import_build");
+const getDownloads = callable<[], Res<{ files: BuildSum[] }>>("downloads");
+const importDownload = callable<[string], Res<{ build: BuildSum }>>("import_download");
+const readBuild = callable<[string], Res<{ summary: BuildSum; plan: Plan }>>("read_build");
+const deleteBuild = callable<[string], Res<{}>>("delete_build");
+const clientState = callable<[], Res<Client>>("client_state");
+const getPrices = callable<[string], Res<Prices>>("prices");
+
+const toast = (title: string, body = "") => toaster.toast({ title, body });
+const err = (r: { ok: false; error: string }) => toast("PoE2 Companion", r.error);
+
+/** Копіювання в CEF Steam (у режимі гри navigator.clipboard заблоковано). */
+function copyText(text: string): boolean {
+  try {
+    const el = document.createElement("textarea");
+    el.value = text;
+    el.setAttribute("readonly", "");
+    el.style.position = "fixed";
+    el.style.opacity = "0";
+    document.body.appendChild(el);
+    el.focus();
+    el.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(el);
+    if (ok) return true;
+  } catch {
+    /* запасний варіант нижче */
+  }
+  try {
+    navigator.clipboard?.writeText(text).catch(() => undefined);
+  } catch {
+    /* немає доступу */
+  }
+  return false;
+}
+
+function copy(text: string, what = "Скопійовано") {
+  copyText(text);
+  toast(what, `${text} — у грі Enter, Ctrl+V, Enter`);
+}
+
+const openWeb = (url: string) => {
+  Navigation.NavigateToExternalWeb(url);
+};
+
+// ------------------------------------------------------------------ стилі
+
+const ACCENT = "#c8a25a";              // золото PoE
+const card: React.CSSProperties = {
+  background: "rgba(200,162,90,0.08)",
+  border: "1px solid rgba(200,162,90,0.25)",
+  borderRadius: "10px",
+  padding: "10px 12px",
+  margin: "4px 0",
+  fontSize: "13px",
+  lineHeight: 1.35,
+};
+const muted: React.CSSProperties = { color: "#9aa3ad", fontSize: "12px" };
+const btn: React.CSSProperties = { width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
+const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? "весь час" : x[1] >= 100 ? `з ${x[0]} рівня` : `рівні ${x[0]}–${x[1]}`);
+
+function Card({ children, style }: { children: any; style?: React.CSSProperties }) {
+  return <div style={{ ...card, ...style }}>{children}</div>;
+}
+
+// ------------------------------------------------------------------ вкладка «Фільтр»
+
+const STRICT_UA: Record<string, string> = {
+  "0-SOFT": "0 · М'який (початок ліги)",
+  "1-REGULAR": "1 · Звичайний",
+  "2-SEMI-STRICT": "2 · Напівстрогий",
+  "3-STRICT": "3 · Строгий (мапи)",
+  "4-VERY-STRICT": "4 · Дуже строгий",
+  "5-UBER-STRICT": "5 · Убер",
+  "6-UBER-PLUS-STRICT": "6 · Убер+",
+};
+
+function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
+  const [opts, setOpts] = useState<{ strictness: string[]; styles: string[]; name: string } | null>(null);
+  const [strict, setStrict] = useState(st.filter.strictness || "1-REGULAR");
+  const [style, setStyle] = useState(st.filter.style || "DEFAULT");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    filterOptions().then((r) => r.ok && setOpts(r));
+  }, []);
+  const name = opts?.name || "Decky";
+  const install = async () => {
+    setBusy(true);
+    const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
+    setBusy(false);
+    if (!r.ok) { err(r); return; }
+    copyText(`/itemfilter ${name}`);
+    toast(`Фільтр NeverSink ${r.tag} встановлено`, r.first
+      ? `Вперше: Options → Game → Loot Filter → ${name}. Далі — /itemfilter ${name} уже в буфері`
+      : `/itemfilter ${name} — у буфері: у грі Enter, Ctrl+V, Enter`);
+    reload();
+  };
+  const f = st.filter;
+  return (
+    <>
+      <PanelSectionRow>
+        <Card>
+          <div style={{ fontWeight: 700, color: ACCENT }}>Лут-фільтр NeverSink</div>
+          {f.installed ? (
+            <div>
+              Встановлено {f.tag} · {STRICT_UA[f.strictness || ""] || f.strictness} · {f.style === "DEFAULT" ? "стандартний стиль" : f.style}
+              {f.update && <div style={{ color: "#ffcf5a", marginTop: 4 }}>Є новіша версія {f.latest} — натисни «Оновити»</div>}
+            </div>
+          ) : (
+            <div style={muted}>Ще не встановлено. Найновіша версія: {f.latest || "—"}</div>
+          )}
+        </Card>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Field label="Строгість" childrenContainerWidth="max" bottomSeparator="none">
+          <Dropdown
+            selectedOption={strict}
+            rgOptions={(opts?.strictness || Object.keys(STRICT_UA)).map((s) => ({ data: s, label: STRICT_UA[s] || s }))}
+            onChange={(o) => setStrict(o.data)}
+          />
+        </Field>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Field label="Стиль" childrenContainerWidth="max" bottomSeparator="none">
+          <Dropdown
+            selectedOption={style}
+            rgOptions={(opts?.styles || ["DEFAULT"]).map((s) => ({ data: s, label: s === "DEFAULT" ? "Стандартний" : s[0] + s.slice(1).toLowerCase() }))}
+            onChange={(o) => setStyle(o.data)}
+          />
+        </Field>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton style={{ ...btn, background: ACCENT, color: "#111", fontWeight: 700 }} disabled={busy || !st.docs} onClick={install}>
+          {busy ? "Завантажую…" : f.installed ? (f.update ? "Оновити фільтр" : "Встановити вибраний") : "Встановити фільтр"}
+        </FButton>
+      </PanelSectionRow>
+      {f.installed && (
+        <PanelSectionRow>
+          <FButton style={btn} onClick={() => copy(`/itemfilter ${name}`, "Команду скопійовано")}>
+            Копіювати /itemfilter {name}
+          </FButton>
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <div style={{ ...muted, marginTop: 6 }}>
+          Строгість: на початку ліги 0–1, на мапах 2–3, далі 4+. Перевизначає лише файл {name}.filter — твої інші фільтри не чіпаються.
+          {!st.docs && " Спершу один раз запусти PoE2."}
+        </div>
+      </PanelSectionRow>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ вкладка «Білди»
+
+function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?: () => void; onDeleted: () => void }) {
+  const [plan, setPlan] = useState<Plan | null>(null);
+  useEffect(() => {
+    readBuild(file).then((r) => (r.ok ? setPlan(r.plan) : err(r)));
+  }, [file]);
+  const del = async () => {
+    const r = await deleteBuild(file);
+    if (!r.ok) { err(r); return; }
+    toast("Білд видалено", file);
+    onDeleted();
+    closeModal?.();
+  };
+  return (
+    <ModalRoot closeModal={closeModal}>
+      <Focusable style={{ maxHeight: "70vh", overflowY: "auto", paddingRight: 6 }}>
+        {!plan ? (
+          <div>Читаю…</div>
+        ) : (
+          <>
+            <div style={{ fontSize: 20, fontWeight: 700, color: ACCENT }}>{plan.name || file}</div>
+            <div style={muted}>
+              {[plan.class, plan.author && `автор ${plan.author}`, `${plan.passives_total} пасивок`].filter(Boolean).join(" · ")}
+            </div>
+            {plan.description && <Card style={{ whiteSpace: "pre-wrap" }}>{plan.description}</Card>}
+            {plan.skills.length > 0 && <div style={{ fontWeight: 700, marginTop: 10 }}>Геми</div>}
+            {plan.skills.map((s, i) => (
+              <Focusable key={i} onActivate={() => undefined} style={card}>
+                <div>
+                  <b>{s.name}</b> <span style={muted}>· {lv(s.lv)}</span>
+                </div>
+                {s.supports.length > 0 && <div style={muted}>+ {s.supports.join(", ")}</div>}
+                {s.note && <div style={{ marginTop: 3 }}>{s.note}</div>}
+              </Focusable>
+            ))}
+            {plan.passive_stages.length > 0 && <div style={{ fontWeight: 700, marginTop: 10 }}>Пасивки за етапами</div>}
+            {plan.passive_stages.map((p, i) => (
+              <div key={i} style={{ ...muted, fontSize: 13 }}>
+                {lv(p.lv)}: {p.count}
+              </div>
+            ))}
+            {plan.passive_notes.map((n, i) => (
+              <Focusable key={i} onActivate={() => undefined} style={card}>
+                <span style={muted}>{lv(n.lv)} · </span>
+                {n.note}
+              </Focusable>
+            ))}
+            {plan.gear.length > 0 && <div style={{ fontWeight: 700, marginTop: 10 }}>Спорядження</div>}
+            {plan.gear.map((g, i) => (
+              <Focusable key={i} onActivate={() => undefined} style={card}>
+                <b>{g.slot}</b> {g.unique && <span style={{ color: "#d9853b" }}>{g.unique}</span>} <span style={muted}>· {lv(g.lv)}</span>
+                {g.note && <div>{g.note}</div>}
+              </Focusable>
+            ))}
+            <div style={{ ...muted, marginTop: 10 }}>
+              У грі: дерево пасивок → Build Planner (зверху ліворуч) → вибери «{plan.name || file}». Гра підсвічує, що брати далі.
+            </div>
+            <Focusable style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              {plan.link && (
+                <FButton style={{ flex: 1 }} onClick={() => openWeb(plan.link)}>
+                  Гайд автора
+                </FButton>
+              )}
+              <FButton style={{ flex: 1 }} onClick={del}>
+                Видалити
+              </FButton>
+              <FButton style={{ flex: 1 }} onClick={() => closeModal?.()}>
+                Закрити
+              </FButton>
+            </Focusable>
+          </>
+        )}
+      </Focusable>
+    </ModalRoot>
+  );
+}
+
+const SITES = [
+  { name: "Mobalytics", url: "https://mobalytics.gg/poe-2/builds", hint: "кнопка «Download Build File»" },
+  { name: "poe.ninja", url: "https://poe.ninja/poe2/builds", hint: "персонаж → Export → Build Planner" },
+  { name: "Maxroll", url: "https://maxroll.gg/poe2/build-guides", hint: "лише читати гайд" },
+];
+
+function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
+  const [dl, setDl] = useState<BuildSum[]>([]);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const refreshDl = () => getDownloads().then((r) => r.ok && setDl(r.files));
+  useEffect(() => {
+    refreshDl();
+  }, []);
+  const have = new Set(st.builds.map((b) => b.name));
+  const done = (r: Res<{ build: BuildSum }>) => {
+    if (!r.ok) { err(r); return; }
+    toast("Білд додано в гру", `${r.build.name} — дерево пасивок → Build Planner`);
+    reload();
+    refreshDl();
+  };
+  const open = (file: string) => showModal(<BuildView file={file} onDeleted={reload} />);
+  return (
+    <>
+      <PanelSectionRow>
+        <div style={{ fontWeight: 700, color: ACCENT, marginTop: 4 }}>Білди в грі ({st.builds.length})</div>
+      </PanelSectionRow>
+      {st.builds.length === 0 && (
+        <PanelSectionRow>
+          <div style={muted}>Ще немає. Завантаж .build із сайту нижче — він з'явиться тут і в грі.</div>
+        </PanelSectionRow>
+      )}
+      {st.builds.map((b) => (
+        <PanelSectionRow key={b.file}>
+          <FButton style={{ ...btn, textAlign: "left" }} onClick={() => open(b.file)}>
+            <div style={{ fontWeight: 600 }}>{b.name}</div>
+            {b.class && <div style={muted}>{b.class}</div>}
+          </FButton>
+        </PanelSectionRow>
+      ))}
+      {dl.filter((d) => !have.has(d.name)).length > 0 && (
+        <PanelSectionRow>
+          <div style={{ fontWeight: 700, marginTop: 10 }}>Нові файли в Downloads</div>
+        </PanelSectionRow>
+      )}
+      {dl
+        .filter((d) => !have.has(d.name))
+        .map((d) => (
+          <PanelSectionRow key={d.path}>
+            <FButton style={{ ...btn, textAlign: "left" }} onClick={() => importDownload(d.path!).then(done)}>
+              + {d.name} {d.class && <span style={muted}>· {d.class}</span>}
+            </FButton>
+          </PanelSectionRow>
+        ))}
+      <PanelSectionRow>
+        <div style={{ fontWeight: 700, marginTop: 10 }}>Де брати білди</div>
+      </PanelSectionRow>
+      {SITES.map((s) => (
+        <PanelSectionRow key={s.name}>
+          <FButton style={{ ...btn, textAlign: "left" }} onClick={() => openWeb(s.url)}>
+            <div style={{ fontWeight: 600 }}>{s.name}</div>
+            <div style={muted}>{s.hint}</div>
+          </FButton>
+        </PanelSectionRow>
+      ))}
+      <PanelSectionRow>
+        <TextField label="Пряме посилання на .build (https://…)" value={url} onChange={(e) => setUrl(e.target.value)} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton
+          style={btn}
+          disabled={busy || !url.trim()}
+          onClick={async () => {
+            setBusy(true);
+            const r = await importBuild(url.trim()).catch((e) => ({ ok: false as const, error: String(e) }));
+            setBusy(false);
+            if (r.ok) setUrl("");
+            done(r);
+          }}
+        >
+          {busy ? "Завантажую…" : "Додати за посиланням"}
+        </FButton>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton style={btn} onClick={refreshDl}>
+          Перевірити Downloads ще раз
+        </FButton>
+      </PanelSectionRow>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ вкладка «Похід»
+
+/** Штраф досвіду PoE: безпечна різниця рівнів = 3 + рівень/16. */
+function xpHint(char?: number | null, area?: number | null) {
+  if (!char || !area) return null;
+  const safe = 3 + Math.floor(char / 16);
+  const d = char - area;
+  if (Math.abs(d) <= safe) return { ok: true, text: `Досвід повний (зона ${area}, ти ${char})` };
+  return d > 0
+    ? { ok: false, text: `Ти переріс зону на ${d} — досвід урізано. Йди далі по сюжету` }
+    : { ok: false, text: `Зона на ${-d} рівнів вища — досвід урізано й небезпечно` };
+}
+
+function CampaignTab() {
+  const [c, setC] = useState<Client | null>(null);
+  const visible = useQuickAccessVisible();
+  useEffect(() => {
+    if (!visible) return;
+    const tick = () => clientState().then((r) => r.ok && setC(r));
+    tick();
+    const t = window.setInterval(tick, 5000);
+    return () => window.clearInterval(t);
+  }, [visible]);
+  if (!c) return <PanelSectionRow><div style={muted}>Читаю журнал гри…</div></PanelSectionRow>;
+  if (!c.found)
+    return (
+      <PanelSectionRow>
+        <div style={muted}>Журнал гри (logs/Client.txt) ще не створено — запусти PoE2.</div>
+      </PanelSectionRow>
+    );
+  const xp = xpHint(c.level, c.area_level);
+  return (
+    <>
+      <PanelSectionRow>
+        <Card>
+          <div style={{ fontWeight: 700, color: ACCENT }}>{c.zone || "Зона невідома"}</div>
+          <div>
+            {c.area_level ? `Рівень зони ${c.area_level}` : ""}
+            {c.char ? ` · ${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? `, рівень ${c.level}` : ""}` : ""}
+          </div>
+          {xp && <div style={{ color: xp.ok ? "#7fd18b" : "#ffcf5a", marginTop: 4 }}>{xp.text}</div>}
+          <div style={{ ...muted, marginTop: 4 }}>Смертей за останній час у журналі: {c.deaths ?? 0}</div>
+        </Card>
+      </PanelSectionRow>
+      {(c.whispers?.length ?? 0) > 0 && (
+        <PanelSectionRow>
+          <div style={{ fontWeight: 700, marginTop: 8 }}>Шепоти</div>
+        </PanelSectionRow>
+      )}
+      {c.whispers?.slice().reverse().map((w, i) => (
+        <PanelSectionRow key={i}>
+          <FButton style={{ ...btn, textAlign: "left" }} onClick={() => copy(`@${w.who} `, "Відповідь скопійовано")}>
+            <div style={{ fontWeight: 600 }}>
+              {w.who} <span style={muted}>{w.t?.slice(11, 16)}</span>
+            </div>
+            <div style={{ ...muted, whiteSpace: "normal" }}>{w.msg}</div>
+          </FButton>
+        </PanelSectionRow>
+      ))}
+      <PanelSectionRow>
+        <Focusable style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+          {[["/hideout", "Сховище"], ["/kingsmarch", "Kingsmarch"], ["/exit", "До вибору героя"]].map(([cmd, label]) => (
+            <FButton key={cmd} style={{ flex: "1 1 45%", minWidth: 0, padding: "6px" }} onClick={() => copy(cmd)}>
+              {label}
+            </FButton>
+          ))}
+        </Focusable>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div style={{ ...muted, marginTop: 6 }}>Кнопки лише копіюють команду — вставляєш у чат сам. Плагін нічого не робить у грі.</div>
+      </PanelSectionRow>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ вкладка «Ціни»
+
+function PricesTab() {
+  const [p, setP] = useState<Prices | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    getPrices("Currency").then((r) => (r.ok ? setP(r) : setError(r.error)));
+  }, []);
+  if (error) return <PanelSectionRow><div style={muted}>Немає даних: {error}</div></PanelSectionRow>;
+  if (!p) return <PanelSectionRow><div style={muted}>Завантажую з poe.ninja…</div></PanelSectionRow>;
+  const div = p.rates?.divine ? Math.round(1 / p.rates.divine) : null;
+  return (
+    <>
+      <PanelSectionRow>
+        <Card>
+          <div style={{ fontWeight: 700, color: ACCENT }}>{p.league}</div>
+          {div && <div>1 Divine ≈ {div} Exalted</div>}
+          <div style={muted}>Ціни в {p.primary}, джерело poe.ninja</div>
+        </Card>
+      </PanelSectionRow>
+      {p.lines.slice(0, 30).map((l) => (
+        <PanelSectionRow key={l.id}>
+          <Focusable onActivate={() => undefined} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "3px 2px" }}>
+            <span>{l.name}</span>
+            <span>
+              {l.value >= 10 ? Math.round(l.value) : l.value.toFixed(2)}
+              {l.change != null && (
+                <span style={{ color: l.change >= 0 ? "#7fd18b" : "#ff7a7a", marginLeft: 6, fontSize: 11 }}>
+                  {l.change >= 0 ? "+" : ""}
+                  {Math.round(l.change)}%
+                </span>
+              )}
+            </span>
+          </Focusable>
+        </PanelSectionRow>
+      ))}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ панель
+
+const TABS: [string, string][] = [
+  ["filter", "Фільтр"],
+  ["builds", "Білди"],
+  ["campaign", "Похід"],
+  ["prices", "Ціни"],
+];
+let lastTab = "filter";
+
+function Content() {
+  const [st, setSt] = useState<Status | null>(null);
+  const [error, setError] = useState("");
+  const [tab, setTabState] = useState(lastTab);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visible = useQuickAccessVisible();
+  const reload = () =>
+    getStatus()
+      .then((r) => (r.ok ? (setSt(r), setError("")) : setError(r.error)))
+      .catch((e) => setError(String(e)));
+  useEffect(() => {
+    if (visible) reload();
+  }, [visible]);
+  useGamepadScroll(rootRef, !!st);
+  const setTab = (t: string) => {
+    lastTab = t;
+    setTabState(t);
+  };
+  return (
+    <div ref={rootRef}>
+      <PanelSection>
+        <PanelSectionRow>
+          <Focusable style={{ display: "flex", gap: 4 }}>
+            {TABS.map(([id, label]) => (
+              <FButton
+                key={id}
+                onClick={() => setTab(id)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "6px 2px",
+                  fontSize: 12,
+                  background: tab === id ? ACCENT : undefined,
+                  color: tab === id ? "#111" : undefined,
+                  fontWeight: tab === id ? 700 : 400,
+                }}
+              >
+                {label}
+              </FButton>
+            ))}
+          </Focusable>
+        </PanelSectionRow>
+        {error && (
+          <PanelSectionRow>
+            <div style={{ color: "#ff7a7a" }}>{error}</div>
+          </PanelSectionRow>
+        )}
+        {!st && !error && (
+          <PanelSectionRow>
+            <div style={muted}>Шукаю PoE2…</div>
+          </PanelSectionRow>
+        )}
+        {st && !st.install && (
+          <PanelSectionRow>
+            <div style={muted}>Path of Exile 2 (Steam) не знайдено.</div>
+          </PanelSectionRow>
+        )}
+        {st && tab === "filter" && <FilterTab st={st} reload={reload} />}
+        {st && tab === "builds" && <BuildsTab st={st} reload={reload} />}
+        {tab === "campaign" && <CampaignTab />}
+        {tab === "prices" && <PricesTab />}
+        <PanelSectionRow>
+          <div style={{ ...muted, fontSize: 10, marginTop: 12, opacity: 0.7 }}>
+            Неофіційний помічник, не пов'язаний із Grinding Gear Games. Фільтри — NeverSink (MIT), ціни — poe.ninja.
+          </div>
+        </PanelSectionRow>
+      </PanelSection>
+    </div>
+  );
+}
+
+export default definePlugin(() => ({
+  name: "PoE2 Companion",
+  titleView: (
+    <div className={staticClasses.Title} style={{ display: "flex", alignItems: "center", gap: "10px", paddingTop: 0 }}>
+      <div
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: 9,
+          background: "linear-gradient(135deg,#6b4a1e,#c8a25a)",
+          boxShadow: "0 0 12px rgba(200,162,90,0.55)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <FaSkull size={15} color="#fff" />
+      </div>
+      <div style={{ fontWeight: 700 }}>PoE2 Companion</div>
+    </div>
+  ),
+  content: <Content />,
+  icon: <FaSkull />,
+}));

@@ -1,0 +1,11 @@
+{
+  "name": "PoE2 Companion",
+  "author": "DarthRev1",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["path of exile 2", "loot filter", "builds"],
+    "description": "Path of Exile 2 без виходу з гри: лут-фільтри NeverSink, білди для вбудованого Build Planner, стан походу з журналу гри, ціни poe.ninja. Неофіційний, не пов'язаний із GGG.",
+    "image": ""
+  }
+}

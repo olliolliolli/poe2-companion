@@ -1,0 +1,42 @@
+name: Build PoE2 Companion
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Перевірки (pyflakes, автотести)
+        run: |
+          pip install -q pyflakes
+          python3 -m pyflakes main.py backend/*.py tests/*.py
+          python3 -m unittest discover -s tests -v
+      - run: bash build.sh
+      - run: unzip -l PoE2-Companion.zip
+      - name: Publish versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          TAG="v$VER-b${{ github.run_number }}"
+          gh release create "$TAG" PoE2-Companion.zip --prerelease \
+            --title "PoE2 Companion $VER (збірка ${{ github.run_number }})" \
+            --notes "Окрема версія для відкату. Коміт ${{ github.sha }}." --target ${{ github.sha }}
+      - name: Publish release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest PoE2-Companion.zip \
+            --title "PoE2 Companion (збірка ${{ github.run_number }})" \
+            --notes "Встановлення: Decky → ⚙ → Developer Mode → Developer → Install Plugin from Zip. Коміт ${{ github.sha }}." \
+            --target ${{ github.sha }}

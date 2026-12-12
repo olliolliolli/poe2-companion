@@ -1,0 +1,131 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
+import poe2c as P  # noqa: E402
+
+LOG = """2026/12/12 10:51:20 77406656 3ef23347 [INFO Client 29396] Connecting to instance server at 1.2.3.4:6112
+2026/12/12 10:51:26 77406656 3ef23347 [DEBUG Client 29396] Generating level 3 area "G1_2" with seed 37209
+2026/12/12 10:51:27 77406656 3ef23347 [DEBUG Client 29396] [SCENE] Set Source [(null)]
+2026/12/12 10:51:27 77406656 3ef23347 [DEBUG Client 29396] [SCENE] Set Source [The Riverbank]
+2026/12/12 10:55:01 77406656 3ef23347 [INFO Client 29396] : Olli (Ranger) is now level 4
+2026/12/12 10:55:02 77406656 3ef23347 [INFO Client 29396] @From Bob: is now level 99 lol
+2026/12/12 10:56:00 77406656 3ef23347 [INFO Client 29396] : Other (Warrior) is now level 50
+2026/12/12 10:57:00 77406656 3ef23347 [INFO Client 29396] : Olli has been slain.
+2026/12/12 10:58:00 77406656 3ef23347 [INFO Client 29396] @From <GUILD> Seller: Hi, I would like to buy your Divine Orb
+"""
+
+
+class CoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        P.set_home(self.tmp)
+        self.docs = os.path.join(self.tmp, "docs")
+        os.makedirs(os.path.join(self.docs, "BuildPlanner"))
+
+    def test_client_parse(self):
+        st = P.parse_client(LOG.splitlines(), char="Olli")
+        self.assertEqual(st["zone"], "The Riverbank")
+        self.assertEqual(st["area_level"], 3)
+        self.assertEqual(st["level"], 4)
+        self.assertEqual(st["cls"], "Ranger")
+        self.assertEqual(st["deaths"], 1)
+        self.assertEqual([w["who"] for w in st["whispers"]], ["Bob", "Seller"])
+
+    def test_client_first_level_wins_without_char(self):
+        st = P.parse_client(LOG.splitlines())
+        self.assertEqual(st["char"], "Other")     # без імені — останній левел-ап у журналі
+
+    def test_filter_path(self):
+        self.assertEqual(P.filter_path("3-STRICT", "DEFAULT"), "NeverSink's filter 2 - 3-STRICT.filter")
+        self.assertEqual(P.filter_path("0-SOFT", "DARKMODE"),
+                         "(STYLE) DARKMODE/NeverSink's filter 2 - 0-SOFT (darkmode) .filter")
+        with self.assertRaises(RuntimeError):
+            P.filter_path("../x", "DEFAULT")
+
+    def test_valid_filter(self):
+        good = b"# NeverSink's Indepth Loot Filter\n" + b"Show\n  BaseType \"X\"\n" * 2000
+        self.assertTrue(P._valid_filter(good))
+        self.assertFalse(P._valid_filter(b"<html>404</html>" * 3000))
+
+    def test_install_filter_offline_cache(self):
+        P.filter_latest = lambda: {"tag": "1.0.0a"}
+        path = P.filter_path("1-REGULAR", "DEFAULT")
+        cf = os.path.join(P.CACHE, "filters", "1.0.0a", path.replace("'", "_").replace(" ", "_"))
+        os.makedirs(os.path.dirname(cf), exist_ok=True)
+        with open(cf, "wb") as f:
+            f.write(b"# NeverSink\nShow\n" * 3000)
+        r = P.install_filter("1-REGULAR", "DEFAULT", self.docs)
+        self.assertTrue(r["first"])
+        self.assertTrue(os.path.isfile(os.path.join(self.docs, "Decky.filter")))
+        self.assertEqual(P.load_json(os.path.join(P.DATA, "filter.json"))["tag"], "1.0.0a")
+
+    def test_save_and_plan_build(self):
+        b = {"name": "Titan Warrior", "author": "GGG", "ascendancy": "Warrior1",
+             "passives": ["melee17", {"id": "s1", "level_interval": [1, 14],
+                                      "additional_text": "<m>{<red>{Strength +5}}"}],
+             "skills": [{"id": "Metadata/Items/Gems/SkillGemEarthquake", "level_interval": [3, 30],
+                         "support_skills": ["Metadata/Items/Gems/SupportGemFastForward"]}],
+             "inventory_slots": [{"inventory_id": "Weapon1", "additional_text": "<silver>{Any Mace}"}]}
+        s = P.save_build(json.dumps(b), docs=self.docs)
+        self.assertEqual(s["file"], "Titan Warrior.build")
+        self.assertEqual(s["class"], "Titan")
+        s2 = P.save_build(json.dumps(b), docs=self.docs)
+        self.assertEqual(s2["file"], "Titan Warrior (2).build")
+        plan = P.read_build("Titan Warrior.build", self.docs)["plan"]
+        self.assertEqual(plan["skills"][0]["name"], "Earthquake")
+        self.assertEqual(plan["skills"][0]["supports"], ["Fast Forward"])
+        self.assertEqual(plan["passive_notes"][0]["note"], "Strength +5")
+        self.assertEqual(plan["gear"][0]["note"], "Any Mace")
+        self.assertEqual(plan["passives_total"], 2)
+        self.assertEqual(len(P.list_builds(self.docs)), 2)
+        P.delete_build("Titan Warrior (2).build", self.docs)
+        self.assertEqual(len(P.list_builds(self.docs)), 1)
+
+    def test_bad_build(self):
+        with self.assertRaises(RuntimeError):
+            P.save_build("<html>", docs=self.docs)
+        with self.assertRaises(RuntimeError):
+            P.save_build("[1,2]", docs=self.docs)
+
+    def test_build_name_sanitized(self):
+        s = P.save_build(json.dumps({"name": "../../evil/<x>"}), docs=self.docs)
+        self.assertNotIn("/", s["file"])
+        self.assertTrue(os.path.isfile(os.path.join(self.docs, "BuildPlanner", s["file"])))
+
+    def test_import_download_only_from_downloads(self):
+        dl = os.path.join(self.tmp, "Downloads")
+        os.makedirs(dl)
+        p = os.path.join(dl, "Ice Shot.build")
+        with open(p, "w") as f:
+            json.dump({"name": "Ice Shot"}, f)
+        self.assertEqual(P.downloads()[0]["name"], "Ice Shot")
+        self.assertEqual(P.import_download(p, self.docs)["file"], "Ice Shot.build")
+        outside = os.path.join(self.tmp, "x.build")
+        with open(outside, "w") as f:
+            f.write("{}")
+        with self.assertRaises(RuntimeError):
+            P.import_download(outside, self.docs)
+
+    def test_https_only(self):
+        with self.assertRaises(RuntimeError):
+            P.import_build_url("file:///etc/passwd", self.docs)
+
+    def test_locate(self):
+        steam = os.path.join(self.tmp, "Steam")
+        lib = os.path.join(steam, "steamapps")
+        os.makedirs(os.path.join(lib, "common", "Path of Exile 2", "logs"))
+        os.makedirs(os.path.join(lib, "compatdata", P.APPID, "pfx"))
+        with open(os.path.join(lib, f"appmanifest_{P.APPID}.acf"), "w") as f:
+            f.write('"AppState"\n{\n\t"installdir"\t\t"Path of Exile 2"\n}\n')
+        loc = P.locate(steam)
+        self.assertTrue(loc["install"].endswith("Path of Exile 2"))
+        self.assertTrue(loc["docs"].endswith(os.path.join("My Games", "Path of Exile 2")))
+        self.assertEqual(loc["client"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()
