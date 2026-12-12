@@ -6,12 +6,15 @@
 """
 import asyncio
 import os
+import shutil
 import sys
 
 import decky
 
-_DIR = getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_DIR, "backend"))
+# Decky сам додає py_modules у sys.path; запасний варіант — для ручного запуску
+_PM = os.path.join(getattr(decky, "DECKY_PLUGIN_DIR", os.path.dirname(os.path.abspath(__file__))), "py_modules")
+if os.path.isdir(_PM) and _PM not in sys.path:
+    sys.path.insert(0, _PM)
 import poe2c as P  # noqa: E402
 
 P.set_home(decky.DECKY_USER_HOME)
@@ -88,7 +91,7 @@ class Plugin:
             if not loc["client"]:
                 return _ok(found=False)
             lines = await _run(P.tail_lines, loc["client"])
-            return _ok(found=True, **P.parse_client(lines))
+            return _ok(found=True, **await _run(P.parse_client, lines))
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
@@ -103,3 +106,8 @@ class Plugin:
 
     async def _unload(self):
         pass
+
+    async def _uninstall(self):
+        # кеш і налаштування плагіна; фільтр Decky.filter і білди в теці гри лишаються — вони твої
+        for d in (P.CACHE, P.DATA):
+            shutil.rmtree(d, ignore_errors=True)

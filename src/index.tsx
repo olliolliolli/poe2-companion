@@ -51,34 +51,31 @@ const getPrices = callable<[string], Res<Prices>>("prices");
 const toast = (title: string, body = "") => toaster.toast({ title, body });
 const err = (r: { ok: false; error: string }) => toast("PoE2 Companion", r.error);
 
-/** Копіювання в CEF Steam (у режимі гри navigator.clipboard заблоковано). */
-function copyText(text: string): boolean {
+/** Копіювання в CEF Steam. Потрібен документ того вікна, де натиснули (QAM — окреме вікно),
+ *  і виклик одразу в обробнику натискання, до будь-якого await. */
+function copyText(text: string, doc: Document = document): boolean {
   try {
-    const el = document.createElement("textarea");
+    const el = doc.createElement("textarea");
     el.value = text;
     el.setAttribute("readonly", "");
     el.style.position = "fixed";
     el.style.opacity = "0";
-    document.body.appendChild(el);
+    doc.body.appendChild(el);
     el.focus();
     el.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(el);
-    if (ok) return true;
+    const ok = doc.execCommand("copy");
+    doc.body.removeChild(el);
+    return ok;
   } catch {
-    /* запасний варіант нижче */
+    return false;
   }
-  try {
-    navigator.clipboard?.writeText(text).catch(() => undefined);
-  } catch {
-    /* немає доступу */
-  }
-  return false;
 }
 
-function copy(text: string, what = "Скопійовано") {
-  copyText(text);
-  toast(what, `${text} — у грі Enter, Ctrl+V, Enter`);
+const docOf = (e: any): Document => (e?.currentTarget as HTMLElement | undefined)?.ownerDocument ?? (e?.target as HTMLElement | undefined)?.ownerDocument ?? document;
+
+function copy(e: any, text: string, what = "Скопійовано") {
+  const ok = copyText(text, docOf(e));
+  toast(ok ? what : "Не вдалося скопіювати", ok ? `${text} — у грі Enter, Ctrl+V, Enter` : `Введи в чаті вручну: ${text}`);
 }
 
 const openWeb = (url: string) => {
@@ -162,15 +159,14 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
     filterOptions().then((r) => r.ok && setOpts(r));
   }, []);
   const name = opts?.name || "Decky";
-  const install = async () => {
+  const install = async (e: any) => {
+    const copied = copyText(`/itemfilter ${name}`, docOf(e));   // до await — поки натискання «свіже»
     setBusy(true);
     const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
     setBusy(false);
     if (!r.ok) { err(r); return; }
-    copyText(`/itemfilter ${name}`);
-    toast(`Фільтр NeverSink ${r.tag} встановлено`, r.first
-      ? `Вперше: Options → Game → Loot Filter → ${name}. Далі — /itemfilter ${name} уже в буфері`
-      : `/itemfilter ${name} — у буфері: у грі Enter, Ctrl+V, Enter`);
+    const cmd = copied ? `/itemfilter ${name} уже в буфері (Enter, Ctrl+V, Enter)` : `введи в чаті /itemfilter ${name}`;
+    toast(`Фільтр NeverSink ${r.tag} встановлено`, r.first ? `Вперше: Options → Game → Loot Filter → ${name}. Далі — ${cmd}` : `Щоб гра перечитала: ${cmd}`);
     reload();
   };
   const f = st.filter;
@@ -214,7 +210,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
       </PanelSectionRow>
       {f.installed && (
         <PanelSectionRow>
-          <FButton style={btn} onClick={() => copy(`/itemfilter ${name}`, "Команду скопійовано")}>
+          <FButton style={btn} onClick={(e: any) => copy(e, `/itemfilter ${name}`, "Команду скопійовано")}>
             Копіювати /itemfilter {name}
           </FButton>
         </PanelSectionRow>
@@ -290,7 +286,7 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
             </div>
             <Focusable style={{ display: "flex", gap: 8, marginTop: 10 }}>
               {plan.link && (
-                <FButton style={{ ...dark, flex: 1 }} onClick={() => openWeb(plan.link)}>
+                <FButton style={{ ...dark, flex: 1 }} onClick={() => { closeModal?.(); openWeb(plan.link); }}>
                   Гайд автора
                 </FButton>
               )}
@@ -337,7 +333,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
       </PanelSectionRow>
       {st.builds.length === 0 && (
         <PanelSectionRow>
-          <div style={muted}>Ще немає. Завантаж .build із сайту нижче — він з'явиться тут і в грі.</div>
+          <div style={muted}>Ще немає. Поклади .build у ~/Downloads (браузер, режим робочого столу, ПК через мережу) або дай пряме посилання — плагін перенесе його в гру.</div>
         </PanelSectionRow>
       )}
       {st.builds.map((b) => (
@@ -357,7 +353,12 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
         .filter((d) => !have.has(d.name))
         .map((d) => (
           <PanelSectionRow key={d.path}>
-            <FButton style={{ ...btn, textAlign: "left" }} onClick={() => importDownload(d.path!).then(done)}>
+            <FButton style={{ ...btn, textAlign: "left" }} disabled={busy} onClick={async () => {
+              setBusy(true);
+              const r = await importDownload(d.path!).catch((e) => ({ ok: false as const, error: String(e) }));
+              setBusy(false);
+              done(r);
+            }}>
               + {d.name} {d.class && <span style={muted}>· {d.class}</span>}
             </FButton>
           </PanelSectionRow>
@@ -451,7 +452,7 @@ function CampaignTab() {
       )}
       {c.whispers?.slice().reverse().map((w, i) => (
         <PanelSectionRow key={i}>
-          <FButton style={{ ...btn, textAlign: "left" }} onClick={() => copy(`@${w.who} `, "Відповідь скопійовано")}>
+          <FButton style={{ ...btn, textAlign: "left" }} onClick={(e: any) => copy(e, `@${w.who} `, "Відповідь скопійовано")}>
             <div style={{ fontWeight: 600 }}>
               {w.who} <span style={muted}>{w.t?.slice(11, 16)}</span>
             </div>
@@ -461,8 +462,8 @@ function CampaignTab() {
       ))}
       <PanelSectionRow>
         <Focusable style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-          {[["/hideout", "Сховище"], ["/kingsmarch", "Kingsmarch"], ["/exit", "До вибору героя"]].map(([cmd, label]) => (
-            <FButton key={cmd} style={{ ...dark, flex: "1 1 45%", minWidth: 0, padding: "6px" }} onClick={() => copy(cmd)}>
+          {[["/hideout", "Схованка"], ["/exit", "До вибору героя"]].map(([cmd, label]) => (
+            <FButton key={cmd} style={{ ...dark, flex: "1 1 45%", minWidth: 0, padding: "6px" }} onClick={(e: any) => copy(e, cmd)}>
               {label}
             </FButton>
           ))}
@@ -480,10 +481,20 @@ function CampaignTab() {
 function PricesTab() {
   const [p, setP] = useState<Prices | null>(null);
   const [error, setError] = useState("");
-  useEffect(() => {
-    getPrices("Currency").then((r) => (r.ok ? setP(r) : setError(r.error)));
-  }, []);
-  if (error) return <PanelSectionRow><div style={muted}>Немає даних: {error}</div></PanelSectionRow>;
+  const load = () => {
+    setError("");
+    getPrices("Currency")
+      .then((r) => (r.ok ? setP(r) : setError(r.error)))
+      .catch((e) => setError(String(e)));
+  };
+  useEffect(load, []);
+  if (error)
+    return (
+      <>
+        <PanelSectionRow><div style={muted}>Немає даних: {error}</div></PanelSectionRow>
+        <PanelSectionRow><FButton style={btn} onClick={load}>Спробувати ще раз</FButton></PanelSectionRow>
+      </>
+    );
   if (!p) return <PanelSectionRow><div style={muted}>Завантажую з poe.ninja…</div></PanelSectionRow>;
   const div = p.rates?.divine ? Math.round(1 / p.rates.divine) : null;
   return (

@@ -3,8 +3,9 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "py_modules"))
 import poe2c as P  # noqa: E402
 
 LOG = """2026/12/12 10:51:20 77406656 3ef23347 [INFO Client 29396] Connecting to instance server at 1.2.3.4:6112
@@ -52,7 +53,9 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(P._valid_filter(b"<html>404</html>" * 3000))
 
     def test_install_filter_offline_cache(self):
-        P.filter_latest = lambda: {"tag": "1.0.0a"}
+        p = mock.patch.object(P, "filter_latest", lambda: {"tag": "1.0.0a"})
+        p.start()
+        self.addCleanup(p.stop)
         path = P.filter_path("1-REGULAR", "DEFAULT")
         cf = os.path.join(P.CACHE, "filters", "1.0.0a", path.replace("'", "_").replace(" ", "_"))
         os.makedirs(os.path.dirname(cf), exist_ok=True)
@@ -125,6 +128,64 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(loc["install"].endswith("Path of Exile 2"))
         self.assertTrue(loc["docs"].endswith(os.path.join("My Games", "Path of Exile 2")))
         self.assertEqual(loc["client"], "")
+
+    def test_ssl_ctx_uses_system_bundle_or_certifi(self):
+        with mock.patch.dict(os.environ, {"SSL_CERT_FILE": ""}),                 mock.patch.object(P.os.path, "isfile", return_value=False):
+            ctx = P._ssl_ctx()              # без системних сертифікатів — certifi або дефолт, без винятку
+        self.assertIsNotNone(ctx)
+
+    def test_redirect_to_http_rejected(self):
+        h = P._HttpsOnly()
+        with self.assertRaises(RuntimeError):
+            h.redirect_request(None, None, 302, "", {}, "http://127.0.0.1:8080/json/version")
+        with self.assertRaises(RuntimeError):
+            h.redirect_request(None, None, 302, "", {}, "https://localhost/x")
+
+    def test_local_urls_rejected(self):
+        with self.assertRaises(RuntimeError):
+            P.import_build_url("https://127.0.0.1/x.build", self.docs)
+
+    def test_filter_latest_negative_cache(self):
+        calls = []
+
+        def boom(_):
+            calls.append(1)
+            raise OSError("offline")
+        with mock.patch.object(P, "_gh_api", boom):
+            with self.assertRaises(OSError):
+                P.filter_latest()
+            with self.assertRaises(RuntimeError):
+                P.filter_latest()          # другий раз — без мережевого запиту
+        self.assertEqual(len(calls), 1)
+        st = P.filter_status(self.docs)
+        self.assertIsNone(st["latest"])
+
+    def test_locate_compat_in_other_library(self):
+        steam = os.path.join(self.tmp, "Steam")
+        lib = os.path.join(steam, "steamapps")
+        sd = os.path.join(self.tmp, "SD")
+        os.makedirs(os.path.join(lib, "common", "Path of Exile 2"))
+        os.makedirs(os.path.join(sd, "steamapps", "compatdata", P.APPID, "pfx"))
+        with open(os.path.join(lib, f"appmanifest_{P.APPID}.acf"), "w") as f:
+            f.write('"installdir" "Path of Exile 2"')
+        with open(os.path.join(lib, "libraryfolders.vdf"), "w") as f:
+            f.write('"libraryfolders" { "1" { "path" "%s" } }' % sd.replace("\\", "\\\\"))
+        loc = P.locate(steam)
+        self.assertTrue(loc["compat"].startswith(sd))
+
+    def test_build_without_name_gets_name(self):
+        s = P.save_build(json.dumps({"skills": []}), name="My Build", docs=self.docs)
+        data = P.load_json(os.path.join(self.docs, "BuildPlanner", s["file"]))
+        self.assertEqual(data["name"], "My Build")
+
+    def test_delete_without_docs(self):
+        with mock.patch.object(P, "locate", return_value={"docs": ""}):
+            with self.assertRaises(RuntimeError):
+                P.delete_build("x.build", docs="")
+
+    def test_prices_kind_whitelist(self):
+        with self.assertRaises(RuntimeError):
+            P.prices("../x")
 
 
 if __name__ == "__main__":

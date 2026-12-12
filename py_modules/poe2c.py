@@ -11,6 +11,7 @@ import glob
 import json
 import os
 import re
+import ssl
 import tempfile
 import time
 import urllib.parse
@@ -72,9 +73,40 @@ def save_json(path, obj):
     atomic_write(path, json.dumps(obj, ensure_ascii=False, indent=1))
 
 
-def http_get(url, limit=MAX_FILTER, timeout=30, accept=None):
+def _ssl_ctx():
+    """Python у Decky не має системних сертифікатів (OPENSSLDIR=/usr/lib/ssl, якої на SteamOS нема)."""
+    for c in (os.environ.get("SSL_CERT_FILE"), "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem",
+              "/etc/pki/tls/certs/ca-bundle.crt"):
+        if c and os.path.isfile(c):
+            return ssl.create_default_context(cafile=c)
+    try:
+        import certifi                      # є в бандлі Decky
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        return ssl.create_default_context()
+
+
+LOCAL = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+
+
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Перенаправлення лише на https — без пониження до http і без localhost-сервісів."""
+    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+        u = urllib.parse.urlparse(newurl)
+        if u.scheme != "https" or (u.hostname or "") in LOCAL:
+            raise RuntimeError("перенаправлення не на https — відхилено")
+        return super().redirect_request(req, fp, code, msg, hdrs, newurl)
+
+
+_OPENER = [None]
+
+
+def http_get(url, limit=MAX_FILTER, timeout=20, accept=None):
+    _https(url)
+    if _OPENER[0] is None:
+        _OPENER[0] = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ssl_ctx()), _HttpsOnly())
     req = urllib.request.Request(url, headers={"User-Agent": UA, **({"Accept": accept} if accept else {})})
-    with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 — лише https нижче
+    with _OPENER[0].open(req, timeout=timeout) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise RuntimeError("файл завеликий")
@@ -83,7 +115,7 @@ def http_get(url, limit=MAX_FILTER, timeout=30, accept=None):
 
 def _https(url):
     u = urllib.parse.urlparse(url.strip())
-    if u.scheme != "https" or not u.netloc:
+    if u.scheme != "https" or not u.netloc or (u.hostname or "") in LOCAL:
         raise RuntimeError("потрібне посилання https://…")
     return u
 
@@ -107,7 +139,9 @@ def _libraries(steam=None):
 def locate(steam=None):
     """{install, compat, docs, client} — порожні рядки, якщо чогось немає."""
     out = {"install": "", "compat": "", "docs": "", "client": ""}
-    for lib in _libraries(steam):
+    libs = _libraries(steam)
+    found = None
+    for lib in libs:
         acf = os.path.join(lib, f"appmanifest_{APPID}.acf")
         if not os.path.isfile(acf):
             continue
@@ -121,19 +155,23 @@ def locate(steam=None):
             out["install"] = inst
             c = os.path.join(inst, "logs", "Client.txt")
             out["client"] = c if os.path.isfile(c) else ""
+        found = lib
+        break
+    # префікс зазвичай поруч із грою, але Steam може тримати його на іншому диску
+    for lib in ([found] if found else []) + [x for x in libs if x != found]:
         comp = os.path.join(lib, "compatdata", APPID)
         if os.path.isdir(os.path.join(comp, "pfx")):
             out["compat"] = comp
             out["docs"] = os.path.join(comp, "pfx", "drive_c", "users", "steamuser", "Documents",
                                        "My Games", "Path of Exile 2")
-        break
+            break
     return out
 
 
 # ------------------------------------------------------------------ лут-фільтри
 
 def _gh_api(path):
-    return json.loads(http_get(f"https://api.github.com/repos/{FILTER_REPO}/{path}", 2 << 20,
+    return json.loads(http_get(f"https://api.github.com/repos/{FILTER_REPO}/{path}", 2 << 20, timeout=8,
                                accept="application/vnd.github+json"))
 
 
@@ -141,10 +179,22 @@ def filter_latest():
     """Остання версія NeverSink (тег релізу). Кешуємо на 30 хв, щоб не впертися в ліміт GitHub."""
     cache = os.path.join(CACHE, "filter_latest.json")
     c = load_json(cache, {}) or {}
-    if c.get("tag") and time.time() - c.get("t", 0) < 1800:
+    now = time.time()
+    if c.get("tag") and now - c.get("t", 0) < 1800:
         return c
-    rel = _gh_api("releases/latest")
-    c = {"tag": rel["tag_name"], "date": rel.get("published_at", ""), "t": int(time.time())}
+    if now - c.get("fail_t", 0) < 300:            # нещодавно не вдалося — не чекаємо мережу щоразу
+        if c.get("tag"):
+            return c
+        raise RuntimeError(c.get("error") or "GitHub недоступний")
+    try:
+        rel = _gh_api("releases/latest")
+    except Exception as e:  # noqa: BLE001
+        c.update(fail_t=int(now), error=str(e)[:200])
+        save_json(cache, c)
+        if c.get("tag"):
+            return c
+        raise
+    c = {"tag": rel["tag_name"], "date": rel.get("published_at", ""), "t": int(now)}
     save_json(cache, c)
     return c
 
@@ -166,10 +216,11 @@ def _valid_filter(data):
 def fetch_filter(strictness, style, tag=None):
     """Байти фільтра: з кешу (якщо є для цього тегу) або з GitHub. Працює й без мережі (з кешу)."""
     path = filter_path(strictness, style)
+    last = None
     try:
         tag = tag or filter_latest()["tag"]
-    except Exception:
-        tag = None
+    except Exception as e:  # noqa: BLE001
+        tag, last = None, e
     if tag:
         cf = os.path.join(CACHE, "filters", re.sub(r"[^\w.-]", "_", tag), re.sub(r"[^\w.-]", "_", path))
         if os.path.isfile(cf):
@@ -183,15 +234,15 @@ def fetch_filter(strictness, style, tag=None):
                 raise RuntimeError("завантажений файл не схожий на фільтр NeverSink")
             atomic_write(cf, data)
             return data, tag
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            last = e
     # без мережі — найновіший кеш цього варіанта
     best = sorted(glob.glob(os.path.join(CACHE, "filters", "*", re.sub(r"[^\w.-]", "_", path))),
                   key=os.path.getmtime, reverse=True)
     if best:
         with open(best[0], "rb") as f:
             return f.read(), os.path.basename(os.path.dirname(best[0])) + " (офлайн)"
-    raise RuntimeError("немає мережі й немає збереженої копії фільтра")
+    raise RuntimeError(f"не вдалося завантажити фільтр ({last}), а збереженої копії немає")
 
 
 def install_filter(strictness, style, docs=None):
@@ -370,6 +421,9 @@ def save_build(raw, name=None, docs=None):
     if not isinstance(data, dict):
         raise RuntimeError("це не файл білда")
     base = _safe_name(name or _summary("x.build", data)["name"])
+    if not isinstance(data.get("name"), str) or not data["name"].strip():
+        data["name"] = base                      # name — обов'язкове поле Build Planner
+        raw = json.dumps(data, ensure_ascii=False, indent=1)
     path = os.path.join(d, base + ".build")
     i = 2
     while os.path.exists(path):
@@ -388,6 +442,8 @@ def import_build_url(url, docs=None):
 
 def delete_build(file, docs=None):
     d = builds_dir(docs)
+    if not d:
+        raise RuntimeError("теки гри не знайдено")
     p = os.path.join(d, os.path.basename(file))
     if not file.endswith(".build") or not os.path.isfile(p):
         raise RuntimeError("білд не знайдено")
@@ -396,6 +452,8 @@ def delete_build(file, docs=None):
 
 def read_build(file, docs=None):
     d = builds_dir(docs)
+    if not d:
+        raise RuntimeError("теки гри не знайдено")
     p = os.path.join(d, os.path.basename(file))
     data = load_json(p, None)
     if data is None:
@@ -469,14 +527,19 @@ NINJA = "https://poe.ninja/poe2/api"
 
 
 def league():
-    idx = json.loads(http_get(f"{NINJA}/data/index-state", 1 << 20))
+    idx = json.loads(http_get(f"{NINJA}/data/index-state", 1 << 20, timeout=10))
     for lg in idx.get("economyLeagues", []):
         if not lg.get("hardcore") and lg.get("indexed"):
             return lg["name"]
     return "Standard"
 
 
+KINDS = ("Currency",)
+
+
 def prices(kind="Currency", lg=None):
+    if kind not in KINDS:
+        raise RuntimeError("невідомий розділ цін")
     cache = os.path.join(CACHE, f"prices_{kind}.json")
     c = load_json(cache, {}) or {}
     if c.get("lines") and time.time() - c.get("t", 0) < 900:

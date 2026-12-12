@@ -15,10 +15,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Перевірки (pyflakes, автотести)
         run: |
-          pip install -q pyflakes
-          python3 -m pyflakes main.py backend/*.py tests/*.py
+          python3 -m pip install -q pyflakes
+          python3 -m pyflakes main.py py_modules/*.py tests/*.py
           python3 -m unittest discover -s tests -v
       - run: bash build.sh
       - run: unzip -l PoE2-Companion.zip
