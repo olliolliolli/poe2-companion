@@ -41,7 +41,8 @@ class Plugin:
         try:
             loc = await _run(P.locate)
             return _ok(**loc, filter=await _run(P.filter_status, loc["docs"]),
-                       builds=await _run(P.list_builds, loc["docs"]))
+                       builds=await _run(P.list_builds, loc["docs"]),
+                       tracked=await _run(P.tracked_builds, loc["docs"]))
         except Exception as e:  # noqa: BLE001
             return _err(e)
 

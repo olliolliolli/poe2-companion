@@ -343,6 +343,36 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(len(r["errors"]), 1)
         self.assertEqual(P.downloads(), [])
 
+    def test_build_update_tracking(self):
+        import zipfile
+        dl = self._dl()
+        link = "https://mobalytics.gg/poe-2/builds/trinity"
+
+        def mk(name, act1_text, t):
+            z = os.path.join(dl, name)
+            with zipfile.ZipFile(z, "w") as f:
+                f.writestr("Act 1 - Trinity.build", json.dumps({"name": "Act 1 - Trinity", "author": "Ron", "link": link,
+                                                                  "skills": [act1_text]}))
+                f.writestr("Endgame - Trinity.build", json.dumps({"name": "Endgame - Trinity", "author": "Ron", "link": link}))
+            os.utime(z, (t, t))
+            return z
+        r = P.import_bundle([mk("a.zip", "x", 100)], self.docs)
+        self.assertEqual(r["update"][0]["new"], True)
+        self.assertEqual(r["update"][0]["name"], "Trinity")
+        r = P.import_bundle([mk("b.zip", "x", 200)], self.docs)
+        self.assertEqual((r["update"][0]["new"], r["update"][0]["changed"]), (False, 0))
+        r = P.import_bundle([mk("c.zip", "y", 300)], self.docs)
+        self.assertEqual(r["update"][0]["changed"], 1)
+        tb = P.tracked_builds(self.docs)
+        self.assertEqual((tb[0]["link"], tb[0]["files"], tb[0]["due"]), (link, 2, False))
+        tr = P.load_json(os.path.join(P.DATA, P.TRACK))
+        tr[link]["checked"] -= 8 * 86400
+        P.save_json(os.path.join(P.DATA, P.TRACK), tr)
+        self.assertTrue(P.tracked_builds(self.docs)[0]["due"])
+        for f in os.listdir(os.path.join(self.docs, "BuildPlanner")):
+            os.remove(os.path.join(self.docs, "BuildPlanner", f))
+        self.assertEqual(P.tracked_builds(self.docs), [])      # видалений з гри — не нагадуємо
+
 
 if __name__ == "__main__":
     unittest.main()

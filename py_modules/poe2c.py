@@ -621,6 +621,7 @@ def import_bundle(paths, docs=None):
         except Exception as e:  # noqa: BLE001
             errors.append(f"{os.path.basename(p)}: {e}")
     save_json(fpath, st)
+    update = _track_builds(builds)
     for p in files:
         try:
             seen[p] = int(os.path.getmtime(p))
@@ -629,7 +630,64 @@ def import_bundle(paths, docs=None):
     save_json(os.path.join(DATA, IMPORTED), dict(list(seen.items())[-200:]))
     if not builds and not filt and errors:
         raise RuntimeError("; ".join(errors)[:300])
-    return {"builds": builds, "filter": filt, "command": f"/itemfilter {filt}" if filt else "", "errors": errors}
+    return {"builds": builds, "filter": filt, "command": f"/itemfilter {filt}" if filt else "", "errors": errors,
+            "update": update}
+
+
+TRACK = "tracked_builds.json"
+CHECK_DAYS = 7
+
+
+def _https_link(link):
+    try:
+        u = urllib.parse.urlparse(link)
+    except ValueError:
+        return ""
+    return link if u.scheme == "https" and u.netloc else ""
+
+
+def _track_builds(builds):
+    """Запам'ятати, з якої сторінки білд (поле link у .build), і чи повторне встановлення щось змінило.
+    Повертає [{link, name, new, changed, files}] — для тосту «білд оновлено / без змін»."""
+    groups = {}
+    for b in builds:
+        link = _https_link(b.get("link") or "")
+        if link:
+            groups.setdefault(link, []).append(b)
+    if not groups:
+        return []
+    path = os.path.join(DATA, TRACK)
+    tr = load_json(path, {}) or {}
+    now = int(time.time())
+    out = []
+    for link, bl in groups.items():
+        prev = tr.get(link) or {}
+        changed = sum(1 for b in bl if b.get("existed") and b.get("changed"))
+        added = sum(1 for b in bl if not b.get("existed"))
+        name = re.sub(r"^[^-]{1,30}\s-\s", "", bl[0].get("name") or "")[:80] or prev.get("name") or "build"
+        tr[link] = {"name": name, "author": bl[0].get("author") or prev.get("author", ""),
+                    "files": sorted({b["file"] for b in bl} | set(prev.get("files") or [])),
+                    "installed": prev.get("installed") or now, "checked": now,
+                    "updated": now if (prev and (changed or added)) else prev.get("updated", 0)}
+        out.append({"link": link, "name": name, "new": not prev, "changed": changed, "added": added if prev else 0})
+    save_json(path, dict(list(tr.items())[-100:]))
+    return out
+
+
+def tracked_builds(docs=None):
+    """Білди з сайтів: назва, автор, коли перевіряли, чи час перевірити оновлення (≥7 днів)."""
+    d = builds_dir(docs)
+    tr = load_json(os.path.join(DATA, TRACK), {}) or {}
+    now = time.time()
+    out = []
+    for link, e in tr.items():
+        files = [f for f in e.get("files") or [] if d and os.path.isfile(os.path.join(d, f))]
+        if not files:
+            continue                             # білд видалили з гри — не нагадуємо
+        days = int((now - e.get("checked", now)) // 86400)
+        out.append({"link": link, "name": e.get("name", ""), "author": e.get("author", ""), "files": len(files),
+                    "days": days, "due": days >= CHECK_DAYS, "updated": e.get("updated", 0)})
+    return sorted(out, key=lambda x: -x["days"])
 
 
 def import_download(path, docs=None):
@@ -668,8 +726,14 @@ def save_build(raw, name=None, docs=None, overwrite=False):
     while os.path.exists(path) and not overwrite:
         path = os.path.join(d, f"{base} ({i}).build")
         i += 1
+    existed, changed = os.path.isfile(path), True
+    if existed:
+        old = load_json(path, None)
+        changed = old != data                     # порівнюємо зміст, а не форматування
     atomic_write(path, raw)
-    return _summary(path, data)
+    out = _summary(path, data)
+    out.update(existed=existed, changed=changed, link=str(data.get("link") or "")[:300])
+    return out
 
 
 def import_build_url(url, docs=None):
