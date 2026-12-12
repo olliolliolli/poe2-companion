@@ -261,6 +261,44 @@ class CoreTests(unittest.TestCase):
                 [{"id": "HC X"}, {"id": "Conquerors of Wraeclast"}]).encode()):
             self.assertEqual(P.league(), "Conquerors of Wraeclast")
 
+    def test_activate_filter_keeps_bom_and_keys(self):
+        ini = os.path.join(self.docs, "poe2_production_Config.ini")
+        with open(ini, "wb") as f:
+            f.write(b"\xef\xbb\xbf[DISPLAY]\nrenderer_type=DirectX12\n[UI]\nitem_filter=Other.filter\nfoo=1\n")
+        with open(os.path.join(self.docs, "Decky.filter"), "w") as f:
+            f.write("Show\n")
+        with mock.patch.object(P, "game_running", return_value=None):
+            P.activate_filter(None, self.docs)
+        raw = open(ini, "rb").read()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"item_filter=Decky.filter\nfoo=1", raw)
+        self.assertIn(b"renderer_type=DirectX12", raw)
+        self.assertTrue(os.path.isfile(ini + ".p2c.bak"))
+        with mock.patch.object(P, "game_running", return_value={"pid": 1, "t": 0}):
+            with self.assertRaises(RuntimeError):
+                P.activate_filter(None, self.docs)
+
+    def test_activate_filter_adds_ui_key(self):
+        ini = os.path.join(self.docs, "poe2_production_Config.ini")
+        with open(ini, "w", newline="") as f:
+            f.write("[UI]\r\nbar=2\r\n[AUDIO]\r\nx=1\r\n")
+        with open(os.path.join(self.docs, "Build-Ron.filter"), "w") as f:
+            f.write("Show\n")
+        with mock.patch.object(P, "game_running", return_value=None):
+            P.activate_filter("Build-Ron", self.docs)
+        txt = open(ini, newline="").read()
+        self.assertIn("[UI]\r\nbar=2\r\nitem_filter=Build-Ron.filter\r\n[AUDIO]", txt)
+
+    def test_status_reload_needed(self):
+        with open(os.path.join(self.docs, "poe2_production_Config.ini"), "w") as f:
+            f.write("item_filter=decky.FILTER\n")
+        with open(os.path.join(self.docs, "Decky.filter"), "w") as f:
+            f.write("Show\n")
+        with mock.patch.object(P, "game_running", return_value={"pid": 1, "t": 0}), \
+                mock.patch.object(P, "filter_latest", side_effect=RuntimeError("x")):
+            st = P.filter_status(self.docs)
+        self.assertTrue(st["active"] and st["running"] and st["reload_needed"])
+
 
 if __name__ == "__main__":
     unittest.main()

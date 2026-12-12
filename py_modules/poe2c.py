@@ -11,6 +11,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import ssl
 import tempfile
 import time
@@ -19,13 +20,14 @@ import urllib.parse
 import urllib.request
 
 APPID = "2694490"
-UA = "PoE2-Companion-Decky/0.1 (+https://github.com/olliolliolli/poe2-companion)"
+UA = "PoE2-Companion-Decky/0.2 (+https://github.com/olliolliolli/poe2-companion)"
 HOME = os.path.expanduser("~")
 DATA = os.path.join(HOME, ".config", "poe2companion")
 CACHE = os.path.join(HOME, ".cache", "poe2companion")
 
 FILTER_REPO = "NeverSinkDev/NeverSink-Filter-for-PoE2"
 FILTER_NAME = "Decky"                       # у грі: Options → Game → Item Filter → Decky
+CONFIG_INI = "poe2_production_Config.ini"
 STRICTNESS = ["0-SOFT", "1-REGULAR", "2-SEMI-STRICT", "3-STRICT", "4-VERY-STRICT",
               "5-UBER-STRICT", "6-UBER-PLUS-STRICT"]
 STYLES = ["DEFAULT", "DARKMODE", "AURA", "COBALT", "CUSTOMSOUNDS", "MYTHIC", "NEBULA",
@@ -275,10 +277,76 @@ def game_filter(docs):
     return out
 
 
+def _proc_start(pid):
+    with open(f"/proc/{pid}/stat") as f:
+        ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+    with open("/proc/stat") as f:
+        btime = int(next(ln for ln in f if ln.startswith("btime")).split()[1])
+    return btime + ticks / os.sysconf("SC_CLK_TCK")
+
+
+def game_running():
+    """{pid, t} процесу PathOfExile*.exe або None."""
+    if not os.path.isdir("/proc"):
+        return None
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/cmdline", "rb") as f:
+                cmd = f.read().lower()
+            if b"pathofexile" in cmd and b".exe" in cmd:
+                return {"pid": int(d), "t": _proc_start(d)}
+        except (OSError, ValueError, StopIteration, IndexError):
+            continue
+    return None
+
+
+def activate_filter(name=None, docs=None):
+    """Вибрати фільтр у грі без меню: [UI] item_filter=<name>.filter. Лише коли гра закрита."""
+    docs = docs or locate()["docs"]
+    name = re.sub(r"[^A-Za-z0-9_-]", "", name or FILTER_NAME) or FILTER_NAME
+    if game_running():
+        raise RuntimeError(f"гра запущена — у грі: Options → Game → Item Filter → {name}, або закрий гру")
+    path = os.path.join(docs or "", CONFIG_INI)
+    if not docs or not os.path.isfile(os.path.join(docs, name + ".filter")) or not os.path.isfile(path):
+        raise RuntimeError("спершу встанови фільтр і один раз запусти гру")
+    with open(path, "rb") as f:
+        raw = f.read()
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    text = raw.decode("utf-8-sig", errors="replace")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(nl)
+    want = f"item_filter={name}.filter"
+    i = next((n for n, ln in enumerate(lines) if ln.split("=", 1)[0].strip() == "item_filter"), None)
+    if i is not None:
+        lines[i] = want
+    else:
+        ui = next((n for n, ln in enumerate(lines) if ln.strip().lower() == "[ui]"), None)
+        if ui is None:
+            lines += ["[UI]", want]
+        else:
+            end = next((n for n in range(ui + 1, len(lines)) if lines[n].startswith("[")), len(lines))
+            lines.insert(end, want)
+    if not os.path.exists(path + ".p2c.bak"):
+        shutil.copy2(path, path + ".p2c.bak")
+    atomic_write(path, (b"\xef\xbb\xbf" if bom else b"") + nl.join(lines).encode("utf-8"))
+    return {"selected": name + ".filter"}
+
+
 def filter_status(docs=None):
     st = load_json(os.path.join(DATA, "filter.json"), {}) or {}
     docs = docs if docs is not None else locate()["docs"]
     st["game"] = game_filter(docs) if docs else {"selected": "", "loaded": ""}
+    run = game_running()
+    st["running"] = bool(run)
+    sel = st["game"]["selected"].lower()
+    st["active"] = sel == (FILTER_NAME + ".filter").lower()
+    try:
+        ft = os.path.getmtime(os.path.join(docs, FILTER_NAME + ".filter")) if docs else None
+    except OSError:
+        ft = None
+    st["reload_needed"] = bool(run and ft and st["active"] and ft > run["t"])
     dest = os.path.join(docs, FILTER_NAME + ".filter") if docs else ""
     st["installed"] = bool(dest and os.path.isfile(dest))
     try:

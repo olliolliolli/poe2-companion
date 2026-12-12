@@ -22,7 +22,8 @@ import { useGamepadScroll } from "./scroll";
 type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
 type BuildSum = { file: string; name: string; class?: string; author?: string; t?: number; path?: string };
 type FilterSt = { installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
-  game?: { selected: string; loaded: string }; custom?: { name: string; t: number } };
+  game?: { selected: string; loaded: string }; custom?: { name: string; t: number };
+  running?: boolean; active?: boolean; reload_needed?: boolean };
 type Status = { install: string; compat: string; docs: string; client: string; filter: FilterSt; builds: BuildSum[] };
 type Plan = {
   name: string; author: string; link: string; class: string; description: string;
@@ -40,6 +41,7 @@ type Prices = { league: string; primary: string; rates: Record<string, number>; 
 
 const getStatus = callable<[], Res<Status>>("status");
 const filterOptions = callable<[], Res<{ strictness: string[]; styles: string[]; name: string }>>("filter_options");
+const activateFilter = callable<[string], Res<{ selected: string }>>("activate_filter");
 const installFilter = callable<[string, string], Res<{ tag: string; first: boolean }>>("install_filter");
 const importBuild = callable<[string], Res<{ build: BuildSum }>>("import_build");
 type DlItem = { path: string; t: number; kind: "zip" | "build" | "filter"; name: string; builds?: string[]; class?: string };
@@ -106,6 +108,7 @@ const err = (r: { ok: false; error: string }) => toast("PoE2 Companion", r.error
 /** Копіювання в CEF Steam. Потрібен документ того вікна, де натиснули (QAM — окреме вікно),
  *  і виклик одразу в обробнику натискання, до будь-якого await. */
 function copyText(text: string, doc: Document = document): boolean {
+  const prev = doc.activeElement as HTMLElement | null;
   try {
     const el = doc.createElement("textarea");
     el.value = text;
@@ -120,6 +123,12 @@ function copyText(text: string, doc: Document = document): boolean {
     return ok;
   } catch {
     return false;
+  } finally {
+    try {
+      prev?.focus?.({ preventScroll: true });
+    } catch {
+      /* елемента вже немає */
+    }
   }
 }
 
@@ -174,6 +183,18 @@ const primary: React.CSSProperties = {
 const btn: React.CSSProperties = { ...dark, width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
 const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? "весь час" : x[1] >= 100 ? `з ${x[0]} рівня` : `рівні ${x[0]}–${x[1]}`);
 
+// Focusable додає клас gpfocus, але QAM не має для нього стилю — без цього фокус невидимий
+const FOCUS_CSS = `.p2c-row{border-radius:3px;outline:2px solid transparent;outline-offset:-2px;transition:background .08s}
+.p2c-row.gpfocus{outline-color:#f0c27a;background:rgba(224,54,44,.22);box-shadow:0 0 10px rgba(224,54,44,.6)}`;
+
+function InfoRow({ children, style }: { children: any; style?: React.CSSProperties }) {
+  return (
+    <Focusable className="p2c-row" noFocusRing onActivate={() => undefined} style={style}>
+      {children}
+    </Focusable>
+  );
+}
+
 function Card({ children, style }: { children: any; style?: React.CSSProperties }) {
   return <div style={{ ...card, ...style }}>{children}</div>;
 }
@@ -211,17 +232,30 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
     filterOptions().then((r) => r.ok && setOpts(r));
   }, []);
   const name = opts?.name || "Decky";
-  const install = async (e: any) => {
-    const copied = copyText(`/itemfilter ${name}`, docOf(e));   // до await — поки натискання «свіже»
+  const f = st.filter;
+  const install = async () => {
     setBusy(true);
     const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
     setBusy(false);
     if (!r.ok) { err(r); return; }
-    const cmd = copied ? `/itemfilter ${name} уже в буфері (Enter, Ctrl+V, Enter)` : `введи в чаті /itemfilter ${name}`;
-    toast(`Фільтр NeverSink ${r.tag} встановлено`, r.first ? `Вперше: Options → Game → Loot Filter → ${name}. Далі — ${cmd}` : `Щоб гра перечитала: ${cmd}`);
+    const body = !f.active
+      ? f.running
+        ? `У грі: Options → Game → Item Filter → ${name}`
+        : `Натисни «Зробити активним у грі» — або вибери ${name} в Options → Game → Item Filter`
+      : f.running
+        ? "Гра візьме оновлення після перезапуску або повторного вибору фільтра в Options → Game → Item Filter"
+        : "Гра візьме його при наступному запуску";
+    toast(`Фільтр NeverSink ${r.tag} встановлено`, body);
     reload();
   };
-  const f = st.filter;
+  const activate = async () => {
+    setBusy(true);
+    const r = await activateFilter(name).catch((e) => ({ ok: false as const, error: String(e) }));
+    setBusy(false);
+    if (!r.ok) { err(r); return; }
+    toast("Фільтр вибрано в грі", `${name} — діятиме з наступного запуску PoE2`);
+    reload();
+  };
   return (
     <>
       <PanelSectionRow>
@@ -235,13 +269,16 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           ) : (
             <div style={muted}>Ще не встановлено. Найновіша версія: {f.latest || "—"}</div>
           )}
+          {f.reload_needed && (
+            <div style={{ color: WARN, marginTop: 6 }}>Оновлено під час гри — гра візьме після перезапуску або повторного вибору в Options → Game → Item Filter</div>
+          )}
           {f.game?.selected ? (
             <div style={{ marginTop: 6, color: f.game.loaded === f.game.selected ? GOOD : WARN }}>
               У грі зараз: {f.game.selected.replace(/\.filter$/, "")}
-              {f.game.loaded === f.game.selected ? " — завантажено ✓" : " — ще не завантажено (перезайди в гру або /itemfilter)"}
+              {f.game.loaded === f.game.selected ? " — завантажено ✓" : " — гра ще не завантажила (перезапусти гру)"}
             </div>
           ) : (
-            <div style={{ ...muted, marginTop: 6 }}>У грі фільтр ще не вибрано: Options → Game → Loot Filter</div>
+            <div style={{ ...muted, marginTop: 6 }}>У грі фільтр ще не вибрано: Options → Game → Item Filter</div>
           )}
           {f.custom?.name && <div style={{ ...muted, marginTop: 2 }}>Фільтр під білд: {f.custom.name} — /itemfilter {f.custom.name}</div>}
         </Card>
@@ -269,10 +306,17 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
           {busy ? "Завантажую…" : f.installed ? (f.update ? "Оновити фільтр" : "Встановити вибраний") : "Встановити фільтр"}
         </FButton>
       </PanelSectionRow>
+      {f.installed && !f.active && !f.running && (
+        <PanelSectionRow>
+          <FButton style={{ ...btn, ...primary }} disabled={busy} onClick={activate}>
+            Зробити активним у грі
+          </FButton>
+        </PanelSectionRow>
+      )}
       {f.installed && (
         <PanelSectionRow>
           <FButton style={btn} onClick={(e: any) => copy(e, `/itemfilter ${name}`, "Команду скопійовано")}>
-            Копіювати /itemfilter {name}
+            Копіювати /itemfilter {name} <span style={muted}>(для чату, потрібна клавіатура)</span>
           </FButton>
         </PanelSectionRow>
       )}
@@ -315,13 +359,13 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
             {plan.description && <Card style={{ whiteSpace: "pre-wrap" }}>{plan.description}</Card>}
             {plan.skills.length > 0 && <H top={10}>Геми</H>}
             {plan.skills.map((s, i) => (
-              <Focusable key={i} onActivate={() => undefined} style={card}>
+              <InfoRow key={i} style={card}>
                 <div>
                   <b>{s.name}</b> <span style={muted}>· {lv(s.lv)}</span>
                 </div>
                 {s.supports.length > 0 && <div style={muted}>+ {s.supports.join(", ")}</div>}
                 {s.note && <div style={{ marginTop: 3 }}>{s.note}</div>}
-              </Focusable>
+              </InfoRow>
             ))}
             {plan.passive_stages.length > 0 && <H top={10}>Пасивки за етапами</H>}
             {plan.passive_stages.map((p, i) => (
@@ -330,17 +374,17 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
               </div>
             ))}
             {plan.passive_notes.map((n, i) => (
-              <Focusable key={i} onActivate={() => undefined} style={card}>
+              <InfoRow key={i} style={card}>
                 <span style={muted}>{lv(n.lv)} · </span>
                 {n.note}
-              </Focusable>
+              </InfoRow>
             ))}
             {plan.gear.length > 0 && <H top={10}>Спорядження</H>}
             {plan.gear.map((g, i) => (
-              <Focusable key={i} onActivate={() => undefined} style={card}>
+              <InfoRow key={i} style={card}>
                 <b>{g.slot}</b> {g.unique && <span style={{ color: "#d9853b" }}>{g.unique}</span>} <span style={muted}>· {lv(g.lv)}</span>
                 {g.note && <div>{g.note}</div>}
-              </Focusable>
+              </InfoRow>
             ))}
             <div style={{ ...muted, marginTop: 10 }}>
               У грі: дерево пасивок → Build Planner (зверху ліворуч) → вибери «{plan.name || file}». Гра підсвічує, що брати далі.
@@ -573,50 +617,81 @@ function CampaignTab() {
 
 // ------------------------------------------------------------------ вкладка «Ціни»
 
+let pricesCache: Prices | null = null;
+
 function PricesTab() {
-  const [p, setP] = useState<Prices | null>(null);
+  const [p, setP] = useState<Prices | null>(pricesCache);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const load = () => {
+    if (busyRef.current) return;                 // не disabled: вимкнена кнопка скидає фокус
+    busyRef.current = true;
+    setBusy(true);
     setError("");
     getPrices("Currency")
-      .then((r) => (r.ok ? setP(r) : setError(r.error)))
-      .catch((e) => setError(String(e)));
+      .then((r) => {
+        if (r.ok) {
+          pricesCache = r;
+          setP(r);
+        } else setError(r.error);
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => {
+        busyRef.current = false;
+        setBusy(false);
+      });
   };
-  useEffect(load, []);
-  if (error)
-    return (
-      <>
-        <PanelSectionRow><div style={muted}>Немає даних: {error}</div></PanelSectionRow>
-        <PanelSectionRow><FButton style={btn} onClick={load}>Спробувати ще раз</FButton></PanelSectionRow>
-      </>
-    );
-  if (!p) return <PanelSectionRow><div style={muted}>Завантажую з poe.ninja…</div></PanelSectionRow>;
-  const div = p.rates?.divine ? Math.round(1 / p.rates.divine) : null;
+  useEffect(() => {
+    if (!pricesCache) load();
+  }, []);
+  const div = p?.rates?.divine ? Math.round(1 / p.rates.divine) : null;
   return (
     <>
       <PanelSectionRow>
-        <Card>
-          <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{p.league}</div>
-          {div && <div>1 Divine ≈ {div} Exalted</div>}
-          <div style={muted}>Ціни в {p.primary}, джерело poe.ninja</div>
-        </Card>
+        <FButton style={btn} onClick={load}>
+          {busy ? "Оновлюю…" : "Оновити ціни"}
+        </FButton>
       </PanelSectionRow>
-      {p.lines.slice(0, 30).map((l) => (
-        <PanelSectionRow key={l.id}>
-          <Focusable onActivate={() => undefined} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "3px 2px" }}>
-            <span>{l.name}</span>
-            <span>
-              {l.value >= 10 ? Math.round(l.value) : l.value.toFixed(2)}
-              {l.change != null && (
-                <span style={{ color: l.change >= 0 ? GOOD : RED_HI, marginLeft: 6, fontSize: 11 }}>
-                  {l.change >= 0 ? "+" : ""}
-                  {Math.round(l.change)}%
-                </span>
-              )}
-            </span>
-          </Focusable>
+      {error && (
+        <PanelSectionRow>
+          <div style={muted}>Немає даних: {error}</div>
         </PanelSectionRow>
-      ))}
+      )}
+      {!p && !error && (
+        <PanelSectionRow>
+          <div style={muted}>Завантажую з poe.ninja…</div>
+        </PanelSectionRow>
+      )}
+      {p && (
+        <>
+          <PanelSectionRow>
+            <Card>
+              <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{p.league}</div>
+              {div && <div>1 Divine ≈ {div} Exalted</div>}
+              <div style={muted}>Ціни в {p.primary}, джерело poe.ninja (оновлюється щогодини)</div>
+            </Card>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <Focusable flow-children="column" style={{ display: "flex", flexDirection: "column", width: "100%" }}>
+              {p.lines.slice(0, 30).map((l) => (
+                <InfoRow key={l.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "5px 6px" }}>
+                  <span>{l.name}</span>
+                  <span>
+                    {l.value >= 10 ? Math.round(l.value) : l.value.toFixed(2)}
+                    {l.change != null && (
+                      <span style={{ color: l.change >= 0 ? GOOD : RED_HI, marginLeft: 6, fontSize: 11 }}>
+                        {l.change >= 0 ? "+" : ""}
+                        {Math.round(l.change)}%
+                      </span>
+                    )}
+                  </span>
+                </InfoRow>
+              ))}
+            </Focusable>
+          </PanelSectionRow>
+        </>
+      )}
     </>
   );
 }
@@ -636,6 +711,7 @@ function Content() {
   const [error, setError] = useState("");
   const [tab, setTabState] = useState(lastTab);
   const rootRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const visible = useQuickAccessVisible();
   const reload = () =>
     getStatus()
@@ -644,7 +720,10 @@ function Content() {
   useEffect(() => {
     if (visible) reload();
   }, [visible]);
-  useGamepadScroll(rootRef, !!st);
+  useGamepadScroll(rootRef, !!st, () => {
+    const btns = tabsRef.current?.querySelectorAll<HTMLElement>("button, [tabindex]");
+    return btns?.[Math.max(0, TABS.findIndex(([id]) => id === lastTab))] ?? null;
+  });
   const setTab = (t: string) => {
     lastTab = t;
     setTabState(t);
@@ -654,9 +733,10 @@ function Content() {
       ref={rootRef}
       style={{ background: "radial-gradient(ellipse at top, rgba(150,22,18,0.22), transparent 55%)", color: BONE }}
     >
+      <style>{FOCUS_CSS}</style>
       <PanelSection>
         <PanelSectionRow>
-          <Focusable style={{ display: "flex", gap: 4 }}>
+          <Focusable ref={tabsRef} style={{ display: "flex", gap: 4 }}>
             {TABS.map(([id, label]) => (
               <FButton
                 key={id}
