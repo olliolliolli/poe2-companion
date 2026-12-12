@@ -21,8 +21,12 @@ class OverlayView(unittest.TestCase):
         self.assertEqual(title, "Акт 1 · Clearfell")
         self.assertEqual(lines[:2], ["a", "Нагорода: x"])
         self.assertIn("Рівень 5 · Lvl 1-23", lines)
-        self.assertIn("• Spark: Arc Support, Pierce", lines)
+        self.assertIn("• Spark: Arc Support, Pierce", lines)      # без prio (дані трекера без пріоритету)
         self.assertIn("• Shroud", lines)
+        st["tracker"]["now"] = P.gem_priority(st["tracker"]["now"], {"Shroud": 3})
+        _, lines = P.overlay_view(st)
+        self.assertIn("1. Spark (качай першим): Arc Support, Pierce", lines)
+        self.assertIn("2. Shroud", lines)
         self.assertIn("Далі з 8: Flame Wall", lines)
         self.assertIn("Далі з 23: Spark + сапорти Overcharge", lines)
 

@@ -1179,6 +1179,18 @@ def _gem(d):
             "supports": [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]}
 
 
+def gem_priority(now, persist):
+    """Пріоритет прокачки за структурою білда (явних пріоритетів у файлі білда нема):
+    головний скіл — найбільше сапортів (автор вкладає в нього лінки) і живе на наступних етапах;
+    базова атака — в кінці. Сапорти лишаються в порядку автора (на Mobalytics перший — найважливіший)."""
+    def score(e):
+        return (0 if e.get("default") else 1, 2 * len(e.get("supports") or []) + persist.get(e["name"], 0))
+    ranked = sorted(now, key=score, reverse=True)
+    for i, e in enumerate(ranked):
+        e["prio"] = i + 1
+    return ranked
+
+
 def build_now(level, cls=None, docs=None, ahead=6):
     """Трекер білда «що потрібно зараз»: геми (з сапортами), що відкриється найближчими рівнями
     (з усіх етапів того самого білда), поради до спорядження для рівня, нотатки до пасивок."""
@@ -1207,6 +1219,7 @@ def build_now(level, cls=None, docs=None, ahead=6):
             soon.append(e)
             seen.add(e["name"])
     sups = {e["name"]: set(e["supports"]) for e in now + soon}
+    persist = {}                                   # у скількох наступних етапах автор лишає скіл
     for f in _series(docs, file):
         d2 = load_json(os.path.join(builds_dir(docs), f), None) or {}
         m = RE_STAGE.search(os.path.splitext(f)[0])
@@ -1215,6 +1228,8 @@ def build_now(level, cls=None, docs=None, ahead=6):
             d = s if isinstance(s, dict) else {"id": s}
             if _is_default(d) and not d.get("support_skills"):
                 continue
+            gname = _gem(d)["name"]
+            persist[gname] = persist.get(gname, 0) + 1
             a, b = _interval(d)
             if a <= 1 and stage_from:
                 a = stage_from                      # скіл на весь наступний етап — з початку етапу
@@ -1249,6 +1264,7 @@ def build_now(level, cls=None, docs=None, ahead=6):
             a, b = _interval(p_)
             if a <= level <= b or level < a <= level + ahead:
                 notes.append(plain(p_["additional_text"])[:140])
+    now = gem_priority(now, persist)
     return {"build": name, "level": level, "now": now, "soon": sorted(soon, key=lambda x: x["from"])[:8],
             "gear": gear[:12], "notes": notes[:6]}
 
@@ -1476,7 +1492,10 @@ def overlay_view(st):
                      + (f" · {st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
     if t and not t.get("approx"):
         for g in (t.get("now") or [])[:5]:
-            lines.append(f"• {g['name']}" + (": " + ", ".join(g["supports"]) if g.get("supports") else ""))
+            head = f"{g.get('prio') or '•'}. {g['name']}" if g.get("prio") else f"• {g['name']}"
+            if g.get("prio") == 1:
+                head += " " + _t("(качай першим)")
+            lines.append(head + (": " + ", ".join(g["supports"]) if g.get("supports") else ""))
         for g in (t.get("soon") or [])[:4]:
             if g.get("upgrade"):
                 what = _t("{skill} + сапорти {list}", skill=g["name"], list=", ".join(g["supports"]))

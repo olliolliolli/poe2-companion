@@ -149,4 +149,5 @@ EN = {
     "Базова атака": "Basic attack",
     "{skill} + сапорти {list}": "{skill} + supports {list}",
     "Далі з {lvl}: {what}": "Next at {lvl}: {what}",
+    "(качай першим)": "(level first)",
 }
