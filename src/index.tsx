@@ -938,7 +938,7 @@ function xpHint(char?: number | null, area?: number | null, town?: boolean) {
 
 let nowCache: Client | null = null;
 
-type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; perf: boolean };
+type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; perf: boolean; r4: boolean };
 const overlaySettings = callable<[], Res<OvlSt>>("overlay_settings");
 const setOverlay = callable<[string, unknown], Res<OvlSt>>("set_overlay");
 const SCALES: [number, string][] = [[0.85, "дрібна"], [1, "звичайна"], [1.2, "велика"]];
@@ -954,6 +954,25 @@ function OverlayCard() {
     setOverlay(k, v)
       .then((r) => r.ok && setO((p) => ({ ...(p as OvlSt), ...r })))
       .catch(() => undefined);
+  const [busy, setBusy] = useState(false);
+  const toggleR4 = async () => {
+    if (busy || !o) return;
+    setBusy(true);
+    try {
+      if (o.r4) {
+        const r = await unbindR4();
+        toast(t("R4 повернуто"), r === "changed" ? t("Прив'язку ти змінив сам — її не чіпав") : t("Кнопка знову робить те, що й раніше"));
+      } else {
+        const r = await bindR4();
+        toast(t("R4 перемикає оверлей"), r === "already" ? t("Уже було налаштовано") : t("У грі натисни R4 — оверлей сховається або з'явиться"));
+      }
+    } catch (e) {
+      toast("PoE2 Companion", String((e as any)?.message ?? e));
+    } finally {
+      setBusy(false);
+      overlaySettings().then((r) => r.ok && setO(r)).catch(() => undefined);
+    }
+  };
   if (!o) return null;
   const nextScale = SCALES[(SCALES.findIndex(([v]) => v === o.scale) + 1) % SCALES.length] ?? SCALES[1];
   const curScale = (SCALES.find(([v]) => v === o.scale) ?? SCALES[1])[1];
@@ -969,6 +988,16 @@ function OverlayCard() {
       </PanelSectionRow>
       <PanelSectionRow>
         <PToggle label={t("Оверлей у грі")} checked={o.enabled} onChange={(v) => set("enabled", v)} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <FButton style={{ ...btn, ...(o.r4 ? {} : primary) }} onClick={toggleR4}>
+          {busy ? t("Налаштовую…") : o.r4 ? t("Прибрати прив'язку R4") : t("Налаштувати R4 для оверлею")}
+        </FButton>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div style={{ ...muted, marginBottom: 2 }}>
+          {t("R4 вмикає й вимикає оверлей у грі. Що було на R4 раніше (зараз — кнопка A), плагін збереже й поверне кнопкою «Прибрати прив'язку R4».")}
+        </div>
       </PanelSectionRow>
       {o.enabled && o.perf && (
         <PanelSectionRow>
@@ -1258,10 +1287,11 @@ const l4SetState = callable<[boolean], Res<{}>>("l4_set_state");
 const VERDICT: Record<string, string> = { good: "✅ Варто взяти", ok: "🟡 Можливо", no: "❌ Не для білда", gem: "💎 Гем з білда", unknown: "❔ Не впізнав" };
 
 // ---- прив'язка L4 → Ctrl+C через редактор розкладок Steam (той самий, що в «Налаштування контролера»)
-const POE2 = 2694490, SRC_SW = 5, IN_L4 = 55, T_KEY = 1, K_LCTRL = 103, K_C = 6;
+const POE2 = 2694490, SRC_SW = 5, IN_L4 = 55, IN_R4 = 56, T_KEY = 1, K_LCTRL = 103, K_C = 6;
+const K_PAUSE = 72; // Steam keyboard_key = HID usage: 72 = Pause/Break (у X — keysym Pause); PoE2 її не використовує
 const CCS = () => (window as any).controllerConfiguratorStore;
 
-async function openL4() {
+async function openBtn(input: number, missing: string) {
   const s = CCS();
   if (!s) throw new Error(t("редактор розкладок Steam недоступний (оновлення Steam?)"));
   if (s.BIsPreviewing || s.m_locationPathname)
@@ -1274,15 +1304,20 @@ async function openL4() {
   if (s.EditingConfigurationAppId !== POE2 || !cfg) throw new Error(t("Steam не відкрив розкладку PoE2"));
   const set = cfg.sets?.[0];
   const group = set?.source_bindings?.find((b: any) => b.key === SRC_SW)?.active_group;
-  const inp = group?.inputs?.find((i: any) => i.key === IN_L4);
-  if (!set || !group || group.mode !== 16 || !inp) throw new Error(t("L4 не знайдено в розкладці PoE2"));
+  const inp = group?.inputs?.find((i: any) => i.key === input);
+  if (!set || !group || group.mode !== 16 || !inp) throw new Error(missing);
   return { idx: c.nControllerIndex, cfg, set, group, inp };
 }
+const openL4 = () => openBtn(IN_L4, t("L4 не знайдено в розкладці PoE2"));
+const openR4 = () => openBtn(IN_R4, t("R4 не знайдено в розкладці PoE2"));
 
-async function setL4(ctx: any, bindingIndex: number, nb?: any) {
+const setL4 = (ctx: any, i: number, nb?: any) => setBtn(ctx, IN_L4, i, nb);
+const setR4 = (ctx: any, i: number, nb?: any) => setBtn(ctx, IN_R4, i, nb);
+
+async function setBtn(ctx: any, input: number, bindingIndex: number, nb?: any) {
   const s = CCS();
   const m: any = {
-    action_set_key: ctx.set.key, source_binding_key: SRC_SW, input_key: IN_L4, activator_index: 0,
+    action_set_key: ctx.set.key, source_binding_key: SRC_SW, input_key: input, activator_index: 0,
     binding_index: bindingIndex, modeid: ctx.group.modeid, mode_shift: !!ctx.group.mode_shift, source_mode: ctx.group.mode,
   };
   if (nb) m.new_binding = nb;
@@ -1294,6 +1329,61 @@ async function setL4(ctx: any, bindingIndex: number, nb?: any) {
 
 const keysOf = (inp: any) => (inp?.activators?.[0]?.bindings ?? []).map((b: any) => b?.keyboard_key?.key ?? (b?.type === T_KEY ? -1 : `t${b?.type}`));
 const isOurs = (inp: any) => inp?.activators?.length === 1 && JSON.stringify(keysOf(inp)) === JSON.stringify([K_LCTRL, K_C]);
+
+const r4Backup = callable<[unknown], Res<{ backup: any }>>("r4_backup");
+const r4GetBackup = callable<[], Res<{ backup: any }>>("r4_backup");
+const r4SetState = callable<[boolean], Res<{}>>("r4_set_state");
+const isR4Ours = (inp: any) => inp?.activators?.length === 1 && JSON.stringify(keysOf(inp)) === JSON.stringify([K_PAUSE]);
+
+async function bindR4(): Promise<string> {
+  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
+  try {
+    return await bindR4Inner();
+  } finally {
+    restoreEditor(prev);
+  }
+}
+
+async function unbindR4(): Promise<string> {
+  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
+  try {
+    return await unbindR4Inner();
+  } finally {
+    restoreEditor(prev);
+  }
+}
+
+async function bindR4Inner(): Promise<string> {
+  let ctx = await openR4();
+  if (isR4Ours(ctx.inp)) {
+    await r4SetState(true);
+    return "already";
+  }
+  const acts = ctx.inp.activators ?? [];
+  if (acts.length === 0) throw new Error(t("R4 у розкладці PoE2 порожній — прив'яжи вручну: R4 → Pause"));
+  if (ctx.cfg.sets.length !== 1 || acts.length !== 1 || acts[0].activation !== 1 || (acts[0].bindings ?? []).length !== 1)
+    throw new Error(t("R4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: R4 → Pause"));
+  const bk = await r4Backup({ activators: acts, url: ctx.cfg.url ?? "" });
+  if (!bk.ok || !bk.backup) throw new Error(t("Не вдалося зберегти резервну копію R4 — нічого не змінював"));
+  await setR4(ctx, 0, { type: T_KEY, keyboard_key: { key: K_PAUSE } }); // замість A (gamepad_button 3)
+  ctx = await openR4();
+  if (!isR4Ours(ctx.inp)) throw new Error(t("Steam не зберіг прив'язку — спробуй ще раз або вручну"));
+  await r4SetState(true);
+  return "done";
+}
+
+async function unbindR4Inner(): Promise<string> {
+  const ctx = await openR4();
+  if (!isR4Ours(ctx.inp)) {
+    await r4SetState(false);
+    return "changed";
+  }
+  const b = await r4GetBackup();
+  const orig = b.ok ? b.backup?.activators?.[0]?.bindings?.[0] : null;
+  await setR4(ctx, 0, orig ?? undefined); // повернути A; без копії — прибрати Pause
+  await r4SetState(false);
+  return "done";
+}
 
 /** Повернути редактор Steam до гри, яку він редагував до нас. */
 function restoreEditor(prev: { app: number | null; idx: number | null }) {
@@ -1662,6 +1752,8 @@ function stageWatch() {
 
 const onItem = (r: ItemRes) =>
   toaster.toast({ title: `${verdictOf(r)}: ${r.title}`, body: r.lines.slice(0, 3).join(" · "), duration: 7000 });
+const onOvl = (r: { enabled: boolean }) =>
+  toaster.toast({ title: "PoE2 Companion", body: r.enabled ? t("Оверлей увімкнено") : t("Оверлей вимкнено"), duration: 2000 });
 const onPrice = (r: PriceRes) =>
   toaster.toast({ title: `💰 ${r.title ?? ""}: ${r.text}`, body: r.detail ?? (r.ok ? "" : t("Ціну не визначено")), duration: 7000 });
 
@@ -1670,6 +1762,7 @@ export default definePlugin(() => {
   if (!stageTimer) stageTimer = window.setInterval(stageWatch, 15000);
   addEventListener<[ItemRes]>("p2c_item", onItem);
   addEventListener<[PriceRes]>("p2c_price", onPrice);
+  addEventListener<[{ enabled: boolean }]>("p2c_ovl", onOvl);
   return {
   name: "PoE2 Companion",
   titleView: (
@@ -1686,6 +1779,7 @@ export default definePlugin(() => {
     stageTimer = 0;
     removeEventListener("p2c_item", onItem);
     removeEventListener("p2c_price", onPrice);
+    removeEventListener("p2c_ovl", onOvl);
   },
 };
 });
