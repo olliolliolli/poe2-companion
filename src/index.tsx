@@ -1,6 +1,4 @@
 import {
-  Dropdown,
-  Field,
   Focusable,
   ModalRoot,
   Navigation,
@@ -206,6 +204,57 @@ const primary: React.CSSProperties = {
 const btn: React.CSSProperties = { ...dark, width: "100%", minWidth: 0, padding: "8px 10px", marginTop: "6px" };
 const lv = (x: [number, number]) => (x[0] <= 1 && x[1] >= 100 ? "весь час" : x[1] >= 100 ? `з ${x[0]} рівня` : `рівні ${x[0]}–${x[1]}`);
 
+type Opt = { data: string; label: string };
+
+/** Вікно вибору у стилі плагіна (стандартний Dropdown Steam не перефарбовується — меню відкривається в іншому вікні). */
+function PickModal({ title, options, value, onPick, closeModal }: { title: string; options: Opt[]; value: string; onPick: (v: string) => void; closeModal?: () => void }) {
+  return (
+    <ModalRoot closeModal={closeModal}>
+      <Focusable
+        style={{
+          ...card,
+          margin: 0,
+          maxHeight: "70vh",
+          overflowY: "auto",
+          background: "linear-gradient(180deg, rgba(46,14,12,0.96), rgba(15,10,9,0.96))",
+        }}
+      >
+        <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, fontSize: 16, marginBottom: 6 }}>{title}</div>
+        {options.map((o) => (
+          <FButton
+            key={o.data}
+            style={{ ...btn, ...(o.data === value ? primary : {}), textAlign: "left", display: "flex", justifyContent: "space-between" }}
+            onClick={() => {
+              onPick(o.data);
+              closeModal?.();
+            }}
+          >
+            <span>{o.label}</span>
+            {o.data === value && <span style={{ color: GOLD }}>✓</span>}
+          </FButton>
+        ))}
+      </Focusable>
+    </ModalRoot>
+  );
+}
+
+/** Випадаючий список у кольорах плагіна: назва ліворуч, значення праворуч, ▾. */
+function PSelect({ label, value, options, onChange }: { label: string; value: string; options: Opt[]; onChange: (v: string) => void }) {
+  const cur = options.find((o) => o.data === value)?.label ?? value;
+  return (
+    <FButton
+      style={{ ...btn, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, textAlign: "left" }}
+      onClick={() => showModal(<PickModal title={label} options={options} value={value} onPick={onChange} />)}
+    >
+      <span style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, flex: "0 0 auto" }}>{label}</span>
+      <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur}</span>
+        <span style={{ color: RED_HI, fontSize: 11 }}>▼</span>
+      </span>
+    </FButton>
+  );
+}
+
 /** Перемикач у кольорах PoE2: багряна доріжка й золотий бігунок, коли увімкнено; фокус — як у наших кнопок. */
 function PToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -403,14 +452,10 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
         </Card>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field label="Строгість" childrenLayout="below" childrenContainerWidth="max" bottomSeparator="none">
-          <Dropdown selectedOption={strict} rgOptions={strictOpts} onChange={(o) => setChoice({ strict: o.data })} />
-        </Field>
+        <PSelect label="Строгість" value={strict} options={strictOpts} onChange={(v) => setChoice({ strict: v })} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field label="Стиль" childrenLayout="below" childrenContainerWidth="max" bottomSeparator="none">
-          <Dropdown selectedOption={style} rgOptions={styleOpts} onChange={(o) => setChoice({ style: o.data })} />
-        </Field>
+        <PSelect label="Стиль" value={style} options={styleOpts} onChange={(v) => setChoice({ style: v })} />
       </PanelSectionRow>
       <PanelSectionRow>
         <FButton style={{ ...btn, ...primary }} onClick={install}>
