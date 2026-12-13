@@ -14,6 +14,7 @@ import re
 import shutil
 import ssl
 import tempfile
+import threading
 import time
 import zipfile
 import hashlib
@@ -286,14 +287,20 @@ def fetch_filter(strictness, style, tag=None):
     raise RuntimeError(_t("не вдалося завантажити фільтр ({last}), а збереженої копії немає", last=last))
 
 
-def filter_suggestion(st, cur=None):
+def filter_suggestion(st, cur=None, selected=None):
     """Коли підняти строгість фільтра NeverSink плагіна: друга половина кампанії → 2, мапи (або 65+) → 3, 80+ → 4.
-    Лише вгору від встановленої; None — нічого радити (гра не йде, фільтра плагіна нема, або вже строгіше)."""
+    Лише вгору від встановленої; None — нічого радити (гра не йде, фільтра плагіна нема, або вже строгіше).
+    selected — item_filter з конфігу гри: гравець вибрав інший фільтр — не радимо. Рівень із минулої сесії
+    (level_guess) — теж ні, поки не почались мапи: персонаж міг бути інший."""
     if not st or not st.get("running"):
+        return None
+    if st.get("level_guess") and not st.get("in_map"):
         return None
     cur = cur if cur is not None else (load_json(os.path.join(DATA, "filter.json"), {}) or {})
     cs = cur.get("strictness")
     if cs not in STRICTNESS:
+        return None
+    if selected and str(selected).lower() != (str(cur.get("name") or "") + ".filter").lower():
         return None
     lvl = st.get("level") or 0
     act = (st.get("guide") or {}).get("act") or 0
@@ -322,7 +329,7 @@ def _replace_old_filter(docs, old, new):
         return ""
     sel = game_filter(docs)["selected"].lower()
     if sel == (old + ".filter").lower():
-        if game_running():
+        if game_running(0):
             return "pending"
         activate_filter(new, docs)
         os.remove(os.path.join(docs, old + ".filter"))
@@ -433,7 +440,7 @@ def migrate_filter_name(docs=None):
         st.update(strictness=h["type"], style=style if style in STYLES else "DEFAULT",
                   tag=h.get("version") or st.get("tag") or "")
     name = ns_name(st["strictness"], st.get("style") or "DEFAULT")
-    if game_running():
+    if game_running(0):
         return "later"
     if not os.path.isfile(os.path.join(docs, name + ".filter")):
         shutil.copy2(old, os.path.join(docs, name + ".filter"))
@@ -468,21 +475,49 @@ def _proc_start(pid):
     return btime + ticks / os.sysconf("SC_CLK_TCK")
 
 
-def game_running():
-    """{pid, t} процесу PathOfExile*.exe або None."""
-    if not os.path.isdir("/proc"):
+_PROC = "/proc"
+_GR = {"pid": 0, "t": 0.0, "miss_at": 0.0}     # знайдений процес гри; коли востаннє не знайшли
+_GR_LOCK = threading.Lock()                     # кличуть з кількох потоків (asyncio.to_thread)
+
+
+def _is_game(pid):
+    try:
+        with open(f"{_PROC}/{pid}/cmdline", "rb") as f:
+            cmd = f.read().lower()
+    except OSError:
+        return False
+    return b"path of exile 2" in cmd and b".exe" in cmd
+
+
+def _scan_game():
+    """Повний обхід /proc — кількасот процесів; без кешу його робили кілька циклів щосекунди."""
+    for d in os.listdir(_PROC):
+        if d.isdigit() and _is_game(d):
+            try:
+                return int(d), _proc_start(d)
+            except (OSError, ValueError, StopIteration, IndexError):
+                continue
+    return 0, 0.0
+
+
+def game_running(max_miss_age=2.0):
+    """{pid, t} процесу PathOfExile*.exe або None. Знайдений pid перевіряємо одним файлом; якщо гри нема,
+    повний обхід /proc — не частіше ніж раз на max_miss_age с (0 — свіжа відповідь: перед записом конфігу гри)."""
+    if not os.path.isdir(_PROC):
         return None
-    for d in os.listdir("/proc"):
-        if not d.isdigit():
-            continue
-        try:
-            with open(f"/proc/{d}/cmdline", "rb") as f:
-                cmd = f.read().lower()
-            if b"path of exile 2" in cmd and b".exe" in cmd:
-                return {"pid": int(d), "t": _proc_start(d)}
-        except (OSError, ValueError, StopIteration, IndexError):
-            continue
-    return None
+    with _GR_LOCK:
+        if _GR["pid"]:
+            if _is_game(_GR["pid"]):
+                return {"pid": _GR["pid"], "t": _GR["t"]}
+            _GR["pid"], _GR["miss_at"] = 0, 0.0           # гру закрили — одразу шукаємо заново
+        elif max_miss_age and time.monotonic() - _GR["miss_at"] < max_miss_age:
+            return None
+        pid, t = _scan_game()
+        if pid:
+            _GR.update(pid=pid, t=t)
+            return {"pid": pid, "t": t}
+        _GR["miss_at"] = time.monotonic()
+        return None
 
 
 def activate_filter(name=None, docs=None):
@@ -493,7 +528,7 @@ def activate_filter(name=None, docs=None):
     name = BAD_FN.sub("", str(name)).strip(" .")
     if not name or name in (".", ".."):
         raise RuntimeError(_t("неправильна назва фільтра"))
-    if game_running():
+    if game_running(0):
         raise RuntimeError(_t("гра запущена — у грі: Options → Game → Item Filter → {name}, або закрий гру", name=name))
     path = os.path.join(docs or "", CONFIG_INI)
     if not docs or not os.path.isfile(os.path.join(docs, name + ".filter")) or not os.path.isfile(path):
@@ -1148,7 +1183,7 @@ def stage_for(level, docs=None, cls=None):
     cls — клас персонажа з журналу (Witch, Duelist…): білди іншого класу пропускаємо."""
     if not level:
         return None
-    best, exact = None, None
+    early, best, exact = None, None, None
     for b in list_builds(docs):
         base = re.match(r"[A-Za-z]+", b.get("asc") or "")
         if cls and base and base.group(0).lower() != base_class(cls):
@@ -1158,10 +1193,14 @@ def stage_for(level, docs=None, cls=None):
         if m and int(m.group(1)) <= level < int(m.group(2)):
             return {"name": n, "file": b["file"]}
         if not m and level >= 65:
-            if not exact and re.match(r"(?i)endgame\b", n):
+            if not early and re.match(r"(?i)early\s+endgame\b", n):
+                early = {"name": n, "file": b["file"]}
+            elif not exact and re.match(r"(?i)endgame\b", n):
                 exact = {"name": n, "file": b["file"]}
             elif not best and re.search(r"(?i)\bendgame\b", n):
                 best = {"name": n, "file": b["file"]}
+    if early and (level < 85 or not exact):       # «Early Endgame» — на 65–84; з 85 — повний «Endgame», якщо є
+        return early
     return exact or best
 
 

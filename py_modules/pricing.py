@@ -396,10 +396,10 @@ def price_unique(item, league):
             "ex": round(min(vals), 2)}
 
 
-def price_stack(item, league):
+def price_stack(item, league, types=EXCHANGE_TYPES):
     name = (item.get("name") or item.get("base") or "").lower()
     rates = ex_rates(league)
-    for typ in EXCHANGE_TYPES:
+    for typ in types:
         try:
             d = _ninja(f"exchange/current/overview?league={urllib.parse.quote(league)}&type={typ}")
         except urllib.error.URLError:
@@ -425,7 +425,13 @@ def price_item(item, league):
             return {"ok": False, "text": _t("Звичайний предмет — ціни немає"), "quiet": True}
         if rarity == "unique":
             return price_unique(item, league)
-        if rarity in ("currency", "gem") or "gem" in (item.get("cls") or "").lower():
+        cls = (item.get("cls") or "").lower()
+        if "gem" in cls and "uncut" not in cls:
+            # звичайний Skill/Support Gem ринку не має (гравці ріжуть Uncut самі) — лише Lineage-сапорти,
+            # тож один розділ poe.ninja замість усіх 13; не знайшли — мовчимо
+            r = price_stack(item, league, ("LineageSupportGems",))
+            return r if r.get("ex") else {"ok": False, "text": _t("Ціну для цього типу не рахую"), "quiet": True}
+        if rarity in ("currency", "gem") or "gem" in cls:
             return price_stack(item, league)
         if rarity in ("rare", "magic"):
             return price_rare(item, league)

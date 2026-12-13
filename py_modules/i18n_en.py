@@ -113,7 +113,7 @@ EN = {
     "додатковий стихійний/хаос урон": "extra elemental/chaos damage",
     "сильніший урон монстрів": "stronger monster damage",
     "швидші монстри": "faster monsters",
-    "криты монстрів": "monster crits",
+    "крити монстрів": "monster crits",
     "більша площа атак": "larger attack area",
     "сильніші рарні монстри": "stronger rare monsters",
     "отрута": "poison",

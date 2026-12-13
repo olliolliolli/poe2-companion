@@ -64,13 +64,17 @@ class Plugin:
 
     async def install_filter(self, strictness, style):
         try:
-            return _ok(**await _run(P.install_filter, strictness, style))
+            res = await _run(P.install_filter, strictness, style)
+            self.now_c = None                     # картка рекомендації фільтра — зникає одразу, не за 3.5 с
+            return _ok(**res)
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
     async def activate_filter(self, name=None):
         try:
-            return _ok(**await _run(P.activate_filter, name))
+            res = await _run(P.activate_filter, name)
+            self.now_c = None
+            return _ok(**res)
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
@@ -132,14 +136,20 @@ class Plugin:
             st["maps"] = P.map_summary(runs, getattr(self, "price_log", [])) if runs else None
             st["in_map"] = bool(runs and runs[-1]["open"] and runs[-1]["name"] == st.get("zone"))
             self.whispers = st.pop("whispers", None) or []
-            st["filter_hint"] = P.filter_suggestion(st)
+            sel = P.game_filter(loc["docs"])["selected"] if loc["docs"] else None
+            st["filter_hint"] = P.filter_suggestion(st, selected=sel)
             st.update(found=True, running=True)
         self.now_c = (time.time(), st)
         return st
 
+    def _ovl_alive(self):
+        """Панель поверх гри зараз працює (увімкнена, не схована R4, процес живий) — тости дублювали б її."""
+        proc = getattr(self, "ovl", None)
+        return proc is not None and proc.returncode is None
+
     async def client_state(self):
         try:
-            return _ok(**await _run(self._now_state))
+            return _ok(**await _run(self._now_state), overlay_on=self._ovl_alive())
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
@@ -154,14 +164,15 @@ class Plugin:
         return st
 
     async def overlay_settings(self):
-        st = self._ovl_settings()
+        st = await _run(self._ovl_settings)
         st["running"] = bool(getattr(self, "ovl", None))
+        st["hidden"] = bool(getattr(self, "ovl_hidden", False))
         st["perf"] = await _run(self._perf_overlay_on)
         st["r4"] = bool((await _run(self._item_settings)).get("r4"))
         return _ok(**st)
 
     async def set_overlay(self, key, value):
-        st = self._ovl_settings()
+        st = await _run(self._ovl_settings)
         if key == "enabled":
             st[key] = bool(value)
         elif key == "pos" and value in ("left", "right"):
@@ -170,7 +181,9 @@ class Plugin:
             st[key] = float(value)
         else:
             return _err(_t("невідоме налаштування"))
-        P.save_json(os.path.join(P.DATA, "overlay.json"), st)
+        await _run(P.save_json, os.path.join(P.DATA, "overlay.json"), st)
+        if key == "enabled":
+            self.ovl_hidden = False               # тумблер у меню головніший за R4
         self.ovl_last = None
         ev = getattr(self, "ovl_wake", None)
         if ev:
@@ -227,11 +240,18 @@ class Plugin:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON"))}
         env["DISPLAY"] = ":0"
         log_dir = getattr(decky, "DECKY_PLUGIN_LOG_DIR", None) or P.DATA
-        os.makedirs(log_dir, exist_ok=True)
-        with open(os.path.join(log_dir, "overlay.err"), "ab") as err:
+
+        def _open_log():
+            os.makedirs(log_dir, exist_ok=True)
+            return open(os.path.join(log_dir, "overlay.err"), "ab")
+
+        err = await _run(_open_log)
+        try:
             self.ovl = await asyncio.create_subprocess_exec(
                 "/usr/bin/python3", "-I", script, stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.DEVNULL, stderr=err, env=env)
+        finally:
+            err.close()                                  # дочірній процес тримає свою копію дескриптора
         self.ovl_t0 = time.time()
         self.ovl_last = None
 
@@ -246,10 +266,17 @@ class Plugin:
         self.ovl_wake = asyncio.Event()
         view, tick = ("", []), 0
         while True:
+            idle = False
             try:
                 cfg = await _run(self._ovl_settings)
-                focus = await _run(self._focused_app)    # нема атомів gamescope → не Game Mode, панель не потрібна
-                running = bool(cfg.get("enabled")) and focus is not None and await _run(P.game_running)
+                game = await _run(P.game_running)
+                if not game:
+                    self.ovl_hidden = False              # R4 ховає лише до кінця сесії гри
+                    idle = True                          # гри нема — xprop не питаємо, перевіряємо рідше
+                want = bool(cfg.get("enabled")) and not getattr(self, "ovl_hidden", False) and bool(game)
+                # нема атомів gamescope → не Game Mode, панель не потрібна
+                focus = await _run(self._focused_app) if want else None
+                running = want and focus is not None
                 proc = getattr(self, "ovl", None)
                 if proc is not None and proc.returncode is not None:
                     self._ovl_died()
@@ -283,7 +310,7 @@ class Plugin:
                 self._ovl_stop()
                 self._ovl_died()
             try:
-                await asyncio.wait_for(self.ovl_wake.wait(), 1)
+                await asyncio.wait_for(self.ovl_wake.wait(), 5 if idle else 1)
                 self.ovl_wake.clear()
                 tick = 0                                 # змінили налаштування — перерахувати одразу
             except asyncio.TimeoutError:
@@ -300,8 +327,16 @@ class Plugin:
     def _item_settings(self):
         return P.load_json(os.path.join(P.DATA, "items.json"), {}) or {}
 
+    def _league_cached(self):
+        """Ліга без мережі: з пам'яті (_league) або з кешу цін poe.ninja; вкладку питають кожні 4 с."""
+        c = getattr(self, "league_c", None)
+        if c:
+            return c[0]
+        return (P.load_json(os.path.join(P.CACHE, "prices_Currency.json"), {}) or {}).get("league") or ""
+
     async def item_settings(self):
-        st = self._item_settings()
+        st = await _run(self._item_settings)
+        st["league"] = await _run(self._league_cached)
         st.pop("l4_backup", None)
         st.pop("r4_backup", None)
         st["last"] = getattr(self, "last_item", None)
@@ -312,33 +347,33 @@ class Plugin:
         return _ok(**st)
 
     async def set_item_compare(self, on):
-        st = self._item_settings()
+        st = await _run(self._item_settings)
         st["enabled"] = bool(on)
-        P.save_json(os.path.join(P.DATA, "items.json"), st)
+        await _run(P.save_json, os.path.join(P.DATA, "items.json"), st)
         return _ok(enabled=st["enabled"])
 
     async def set_price_check(self, on):
-        st = self._item_settings()
+        st = await _run(self._item_settings)
         st["price"] = bool(on)
-        P.save_json(os.path.join(P.DATA, "items.json"), st)
+        await _run(P.save_json, os.path.join(P.DATA, "items.json"), st)
         return _ok(price=st["price"])
 
     async def l4_backup(self, data=None):
         """Резервна копія прив'язки L4 до нашої зміни (для «Прибрати»)."""
-        st = self._item_settings()
+        st = await _run(self._item_settings)
         if data is not None:
             if not st.get("l4_backup"):
                 st["l4_backup"] = data
-            P.save_json(os.path.join(P.DATA, "items.json"), st)
+            await _run(P.save_json, os.path.join(P.DATA, "items.json"), st)
         return _ok(backup=st.get("l4_backup"))
 
     async def l4_set_state(self, bound):
-        st = self._item_settings()
+        st = await _run(self._item_settings)
         st["l4"] = bool(bound)
         st["enabled"] = bool(bound)              # без L4 буфер не читаємо (приватність)
         if not bound:
             st.pop("l4_backup", None)
-        P.save_json(os.path.join(P.DATA, "items.json"), st)
+        await _run(P.save_json, os.path.join(P.DATA, "items.json"), st)
         return _ok()
 
     # ---------------- R4 → оверлей увімк./вимк. (Steam Input: R4 → Pause; keywatch.py бачить Pause пасивно)
@@ -410,11 +445,15 @@ class Plugin:
         if now - getattr(self, "r4_t", 0.0) < 0.6:
             return
         self.r4_t = now
-        on = not bool((await _run(self._ovl_settings)).get("enabled"))
-        res = await self.set_overlay("enabled", on)       # зберігає overlay.json і будить _ovl_loop
-        if res.get("ok"):
-            decky.logger.info(f"R4: оверлей {'увімкнено' if on else 'вимкнено'}")
-            await decky.emit("p2c_ovl", {"enabled": on})
+        # лише до кінця сесії: overlay.json (тумблер у меню) не чіпаємо, прапорець скидається, коли гра закрита
+        self.ovl_hidden = not getattr(self, "ovl_hidden", False)
+        on = not self.ovl_hidden and bool((await _run(self._ovl_settings)).get("enabled"))
+        self.ovl_last = None
+        ev = getattr(self, "ovl_wake", None)
+        if ev:
+            ev.set()                                      # _ovl_loop зупинить або запустить панель одразу
+        decky.logger.info(f"R4: оверлей {'показано' if on else 'сховано'}")
+        await decky.emit("p2c_ovl", {"enabled": on})
 
     async def r4_backup(self, data=None):
         """Резервна копія прив'язки R4 до нашої зміни (для «Прибрати»)."""
@@ -432,25 +471,6 @@ class Plugin:
             st.pop("r4_backup", None)
         await _run(P.save_json, os.path.join(P.DATA, "items.json"), st)
         return _ok()
-
-    def _active_build(self, char):
-        """Білд для порівняння: етап під рівень (свого класу), інакше найсвіжіший білд цього класу."""
-        docs = P.locate()["docs"]
-        stage = P.stage_for(char.get("level"), docs, char.get("cls"))
-        files = [stage["file"]] if stage else []
-        if not files:
-            for b in P.list_builds(docs):
-                base = (b.get("base") or "").lower()
-                if not char.get("cls") or not base or base == str(char.get("cls")).lower():
-                    files.append(b["file"])
-                    break
-        if not files:
-            return None, ""
-        try:
-            data = P.load_json(os.path.join(P.builds_dir(docs), files[0]), None)
-        except Exception:  # noqa: BLE001
-            data = None
-        return (data if isinstance(data, dict) else None), files[0]
 
     def _league(self):
         c = getattr(self, "league_c", None)
@@ -471,10 +491,14 @@ class Plugin:
                 try:
                     pr = await _run(self._on_price, text)
                     if not pr.get("quiet"):
-                        if pr.get("ok") and await self._note({"title": pr.get("title") or "", "big": pr.get("text") or "",
-                                                              "lines": [pr["detail"]] if pr.get("detail") else []}):
-                            pass                                       # ціна — у грі під рукою, картка оверлею
+                        wn = getattr(self, "way_note", None)
+                        if pr.get("ok") and wn and wn[0] == text:
+                            # вейстоун: одна картка — вердикт і ціна; окрема картка ціни перекрила б вердикт
+                            card = dict(wn[1], big=pr.get("text") or "", lines=list(wn[1].get("lines") or [])[:2])
                         else:
+                            card = {"title": pr.get("title") or "", "big": pr.get("text") or "",
+                                    "lines": [pr["detail"]] if pr.get("detail") else []}
+                        if not (pr.get("ok") and await self._note(card)):   # ціна — у грі під рукою, картка оверлею
                             await decky.emit("p2c_price", pr)
                 except Exception as e:  # noqa: BLE001
                     decky.logger.warning(f"ціна предмета: {e!r}")
@@ -508,9 +532,10 @@ class Plugin:
         char = {}
         if loc["client"]:
             char = P.parse_client(P.session_lines(P.tail_lines(P.client_source(loc["client"]), 256 << 10)))
-        build, bfile = self._active_build(char)
+        char = P.with_last_char(char)            # рівень у журналі — лише на підвищенні; як у картці «Зараз у грі»
+        build, name, _f, _s = P._build_for(char.get("level"), loc["docs"], char.get("cls"))
         res = IT.evaluate(item, build, char.get("level"))
-        res["build"] = os.path.splitext(bfile)[0] if bfile else ""
+        res["build"] = name
         res["t"] = int(time.time())
         self.last_item = res
         return res
@@ -546,10 +571,23 @@ class Plugin:
                         if tr:
                             await self._trade_alert(w.get("who") or "", tr)
                 else:
+                    if seen is not None:                         # гру щойно закрили — довести перемикання фільтра
+                        asyncio.get_event_loop().create_task(self._finish_pending())
                     seen = None
             except Exception as e:  # noqa: BLE001
                 decky.logger.warning(f"торгівля: {e!r}")
             await asyncio.sleep(3)
+
+    async def _finish_pending(self):
+        """Фільтр поміняли під час гри — перемкнути його в конфігу гри, щойно вона закрилась."""
+        await asyncio.sleep(3)                                   # гра дописує свій конфіг на виході
+        try:
+            r = await _run(P.finish_pending)
+            if r:
+                decky.logger.info("фільтр у грі перемкнено після закриття гри")
+                self.now_c = None
+        except Exception as e:  # noqa: BLE001
+            decky.logger.warning(f"перемикання фільтра після гри: {e!r}")
 
     async def _trade_alert(self, who, tr):
         where = _t("вкладка «{tab}», {x}:{y}", tab=tr["tab"], x=tr["x"], y=tr["y"]) if tr.get("tab") else ""
@@ -593,12 +631,15 @@ class Plugin:
                 if "item" in msg:
                     try:
                         res = await _run(self._on_item, msg["item"])
-                        if res and not await self._note({"title": res.get("title") or "", "verdict": res.get("verdict"),
-                                                         "lines": list(res.get("lines") or [])[:3]}):
-                            await decky.emit("p2c_item", res)
+                        if res:
+                            note = {"title": res.get("title") or "", "verdict": res.get("verdict"),
+                                    "lines": list(res.get("lines") or [])[:3]}
+                            self.way_note = (msg["item"], note)    # ціна цього ж вейстоуна доповнить картку
+                            if not await self._note(note):
+                                await decky.emit("p2c_item", res)
                     except Exception as e:  # noqa: BLE001
                         decky.logger.warning(f"оцінка предмета: {e!r}")
-                    if self._item_settings().get("price", True):
+                    if (await _run(self._item_settings)).get("price", True):
                         self.price_text = msg["item"]          # ціну рахуємо окремо: вердикт наступного не чекає
                         if not getattr(self, "price_busy", False):
                             asyncio.get_event_loop().create_task(self._price_worker())
@@ -622,7 +663,7 @@ class Plugin:
 
     async def _main(self):
         decky.logger.info("PoE2 Companion запущено")
-        I18N.set_lang((P.load_json(os.path.join(P.DATA, "lang.json"), {}) or {}).get("lang", "uk"))
+        I18N.set_lang((await _run(P.load_json, os.path.join(P.DATA, "lang.json"), {}) or {}).get("lang", "uk"))
         self.clip = None
         self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
         self.ovl = None
@@ -657,7 +698,7 @@ class Plugin:
         """Мова інтерфейсу Steam із фронтенду: uk — українська, решта — англійська. Зберігаємо для фонових тостів."""
         code = I18N.set_lang(lang)
         try:
-            P.save_json(os.path.join(P.DATA, "lang.json"), {"lang": code})
+            await _run(P.save_json, os.path.join(P.DATA, "lang.json"), {"lang": code})
         except Exception:  # noqa: BLE001
             pass
         self.now_c = None
