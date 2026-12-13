@@ -112,9 +112,10 @@ class ReviewFixes(unittest.TestCase):
         P.save_build(json.dumps(b), "Lvl 23-46 - U", self.docs)
         t = P.build_now(20, "Duelist", self.docs)
         now = {g["name"]: g["supports"] for g in t["now"]}
-        self.assertIn("Базова атака", now)                    # базова атака з сапортами — видно
+        self.assertIn("Sword Slash", now)                     # базова атака з сапортами — видно, назва як у грі
+        self.assertEqual(now["Charged Slash"], ["Rapid Attacks I"])   # SupportGemMartialTempo → назва з гри
         up = [g for g in t["soon"] if g.get("upgrade")]
-        self.assertEqual([(g["name"], g["from"], g["supports"]) for g in up], [("Charged Slash", 23, ["Primal Armament"])])
+        self.assertEqual([(g["name"], g["from"], g["supports"]) for g in up], [("Charged Slash", 23, ["Elemental Armament I"])])
 
     def test_ascendancy_name_as_class(self):
         self.assertIsNotNone(P.build_now(18, "Master at Arms", self.docs))

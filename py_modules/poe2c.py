@@ -591,9 +591,26 @@ def ascendancy_name(a):
     return _t("{name} · асцендансі {n}", name=m.group(1).capitalize(), n=m.group(2)) if m else a[:1].upper() + a[1:]
 
 
+_GEM_NAMES = {}
+
+
+def _gem_names():
+    """Офіційні назви гемів з даних гри (py_modules/gem_names.json, tools/gen_gem_names.py):
+    SupportGemMartialTempo → «Rapid Attacks I», SkillGemPlayerDefault1HSword → «Sword Slash»."""
+    if not _GEM_NAMES:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gem_names.json")
+        _GEM_NAMES.update(load_json(p, {}) or {})
+        _GEM_NAMES.setdefault("", "")                # кеш завантажено, навіть якщо файл порожній
+    return _GEM_NAMES
+
+
 def gem_name(gid):
-    """Metadata/Items/Gems/SkillGemEarthquake → Earthquake; SupportGemFastForward → Fast Forward."""
+    """Назва гема як у грі; якщо гема нема в таблиці (новий патч) — з ідентифікатора:
+    Metadata/Items/Gems/SkillGemEarthquake → Earthquake; SupportGemFastForward → Fast Forward."""
     g = str(gid).rsplit("/", 1)[-1]
+    known = _gem_names().get(g)
+    if known:
+        return known
     g = re.sub(r"^(SkillGem|SupportGem|Support|SkillGem_)", "", g)
     g = re.sub(r"^Ascendancy", "", g)
     g = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", g).replace("_", " ").strip()
@@ -1173,7 +1190,8 @@ def _is_default(d):
 
 def _gem(d):
     if _is_default(d):
-        return {"name": _t("Базова атака"), "default": True,
+        return {"name": gem_name(d.get("id", "")) if _gem_names().get(str(d.get("id", "")).rsplit("/", 1)[-1])
+                else _t("Базова атака"), "default": True,
                 "supports": [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]}
     return {"name": gem_name(d.get("id", "")),
             "supports": [gem_name(x if isinstance(x, str) else x.get("id", "")) for x in d.get("support_skills") or []]}
