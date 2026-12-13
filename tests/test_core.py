@@ -81,7 +81,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(s2["file"], "Titan Warrior (2).build")
         plan = P.read_build("Titan Warrior.build", self.docs)["plan"]
         self.assertEqual(plan["skills"][0]["name"], "Earthquake")
-        self.assertEqual(plan["skills"][0]["supports"], ["Fast Forward"])
+        self.assertEqual(plan["skills"][0]["supports"], ["Compressed Duration I"])   # SupportGemFastForward у грі
         self.assertEqual(plan["passive_notes"][0]["note"], "Strength +5")
         self.assertEqual(plan["gear"][0]["note"], "Any Mace")
         self.assertEqual(plan["passives_total"], 2)
@@ -588,7 +588,7 @@ class CoreTests(unittest.TestCase):
         P.save_build(json.dumps(b), "Lvl 1-23 - T", self.docs)
         t = P.build_now(12, "Duelist", self.docs)
         self.assertEqual([g["name"] for g in t["now"]], ["Cyclone"])
-        self.assertEqual(t["now"][0]["supports"], ["Brutality"])
+        self.assertEqual(t["now"][0]["supports"], ["Brutality I"])   # офіційна назва з gem_names.json
         self.assertEqual([g["name"] for g in t["soon"]], ["Shield Charge"])
         self.assertEqual(t["gear"], [{"slot": "Зброя", "unique": "", "hint": "Keen Greatsword"}])
         self.assertEqual(t["notes"], ["Take Strength"])
