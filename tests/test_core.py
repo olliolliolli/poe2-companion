@@ -590,7 +590,9 @@ class CoreTests(unittest.TestCase):
         self.assertEqual([g["name"] for g in t["now"]], ["Cyclone"])
         self.assertEqual(t["now"][0]["supports"], ["Brutality I"])   # офіційна назва з gem_names.json
         self.assertEqual([g["name"] for g in t["soon"]], ["Shield Charge"])
-        self.assertEqual(t["gear"], [{"slot": "Зброя", "unique": "", "hint": "Keen Greatsword"}])
+        self.assertEqual([{k: g[k] for k in ("slot", "unique", "hint", "inv")} for g in t["gear"]],
+                         [{"slot": "Зброя", "unique": "", "hint": "Keen Greatsword", "inv": "Weapon1"}])
+        self.assertEqual(P.gear_lines(t["gear"])[0].split(" — ")[0], "Зброя: Keen Greatsword")
         self.assertEqual(t["notes"], ["Take Strength"])
         self.assertIsNone(P.build_now(12, "Witch", self.docs))
 

@@ -19,7 +19,8 @@ class OverlayView(unittest.TestCase):
                                    {"from": 23, "name": "Spark", "supports": ["Overcharge"], "upgrade": True}]}}
         title, lines = P.overlay_view(st)
         self.assertEqual(title, "Акт 1 · Clearfell")
-        self.assertEqual(lines[:2], ["a", "Нагорода: x"])
+        self.assertTrue(lines[0].startswith("★ +10% до опору холоду"))      # постійний бонус Clearfell — першим
+        self.assertEqual(lines[1:3], ["a", "Нагорода: x"])
         self.assertIn("Рівень 5 · Lvl 1-23", lines)
         self.assertIn("• Spark: Arc Support, Pierce", lines)      # без prio (дані трекера без пріоритету)
         self.assertIn("• Shroud", lines)
@@ -63,6 +64,42 @@ class OverlayStdin(unittest.TestCase):
         self.assertEqual(rest, b'{"c"')
         msgs, rest = split(rest + b':3}\nnot json\n')
         self.assertEqual((msgs, rest), ([{"c": 3}], b""))
+
+
+class GearAndTrade(unittest.TestCase):
+    def test_gear_lines(self):
+        gear = [{"inv": "Weapon1", "base": "Corroded Longsword", "cls": "Two Hand Sword", "unique": "",
+                 "mods": ["Adds 1 to 4 Physical Damage"], "slot": "Зброя"},
+                {"inv": "Weapon2", "base": "Glass Shank", "cls": "Dagger", "unique": "", "mods": [], "slot": "x"},
+                {"inv": "Amulet1", "base": "", "cls": "", "unique": "Ungil's Harmony", "mods": [], "slot": "Амулет"}]
+        self.assertEqual(P.gear_lines(gear), [
+            "Зброя: дворучний меч (Corroded Longsword) — Adds 1 to 4 Physical Damage",
+            "2-й набір: кинджал (Glass Shank)",
+            "Уніки: Ungil's Harmony (Амулет)"])
+
+    def test_trade_request(self):
+        tr = P.trade_request('Hi, I would like to buy your Viper Cap, Iron Hat listed for 5 exalted in Fate of the Vaal '
+                             '(stash tab "Sell"; position: left 3, top 7)')
+        self.assertEqual((tr["item"], tr["price"], tr["league"], tr["tab"], tr["x"], tr["y"]),
+                         ("Viper Cap, Iron Hat", "5 exalted", "Fate of the Vaal", "Sell", "3", "7"))
+        tr = P.trade_request("Hi, I'd like to buy your 1 Divine Orb for my 180 Exalted Orb in Standard.")
+        self.assertEqual((tr["item"], tr["price"], tr["league"]), ("1 Divine Orb", "180 Exalted Orb", "Standard"))
+        self.assertIsNone(P.trade_request("hi there"))
+
+
+class QuestBonus(unittest.TestCase):
+    def test_bonus_line_first(self):
+        _, lines = P.overlay_view({"running": True, "zone": "Hunting Grounds", "level": 3})
+        self.assertTrue(lines[0].startswith("★ +2 пасивки"), lines)
+
+    def test_no_bonus_elsewhere_and_en(self):
+        import i18n
+        self.assertEqual(P.quest_bonus("Unknown Place"), [])
+        try:
+            i18n.set_lang("en")
+            self.assertTrue(P.quest_bonus("Clearfell")[0].startswith("+10% Cold Resistance"))
+        finally:
+            i18n.set_lang("uk")
 
 
 if __name__ == "__main__":

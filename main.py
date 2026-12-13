@@ -131,7 +131,7 @@ class Plugin:
             runs = P.map_runs(lines, st.get("char"))
             st["maps"] = P.map_summary(runs, getattr(self, "price_log", [])) if runs else None
             st["in_map"] = bool(runs and runs[-1]["open"] and runs[-1]["name"] == st.get("zone"))
-            st.pop("whispers", None)
+            self.whispers = st.pop("whispers", None) or []
             st.update(found=True, running=True)
         self.now_c = (time.time(), st)
         return st
@@ -526,6 +526,37 @@ class Plugin:
             ev.set()
         return True
 
+    async def _trade_loop(self):
+        """Покупці з торгового сайту пишуть у шепіт — картка в грі (або тост), щоб не проґавити на Deck."""
+        seen = None
+        while True:
+            try:
+                if await _run(P.game_running):
+                    await _run(self._now_state)
+                    ws = list(getattr(self, "whispers", []) or [])
+                    keys = [(w.get("t"), w.get("who"), w.get("msg")) for w in ws]
+                    if seen is None:
+                        seen = set(keys)                         # старі шепоти до запуску — не сповіщаємо
+                    for w, key in zip(ws, keys):
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        tr = P.trade_request(w.get("msg"))
+                        if tr:
+                            await self._trade_alert(w.get("who") or "", tr)
+                else:
+                    seen = None
+            except Exception as e:  # noqa: BLE001
+                decky.logger.warning(f"торгівля: {e!r}")
+            await asyncio.sleep(3)
+
+    async def _trade_alert(self, who, tr):
+        where = _t("вкладка «{tab}», {x}:{y}", tab=tr["tab"], x=tr["x"], y=tr["y"]) if tr.get("tab") else ""
+        note = {"title": _t("Покупець: {who}", who=who), "big": tr["price"], "verdict": "good",
+                "lines": [x for x in (tr["item"], where) if x]}
+        if not await self._note(note, secs=15):
+            await decky.emit("p2c_trade", {"who": who, **tr})
+
     async def _clip_loop(self):
         script = os.path.join(os.path.dirname(P.__file__), "clipwatch.py")
         self.clip_fails = 0
@@ -595,6 +626,7 @@ class Plugin:
         self.clip_task = asyncio.get_event_loop().create_task(self._clip_loop())
         self.ovl = None
         self.ovl_task = asyncio.get_event_loop().create_task(self._ovl_loop())
+        self.trade_task = asyncio.get_event_loop().create_task(self._trade_loop())
         self.keyw = None
         self.key_task = asyncio.get_event_loop().create_task(self._key_loop())
         try:
@@ -636,7 +668,7 @@ class Plugin:
 
     async def _unload(self):
         self._key_stop()
-        for name in ("clip_task", "ovl_task", "key_task"):
+        for name in ("clip_task", "ovl_task", "key_task", "trade_task"):
             t = getattr(self, name, None)
             if t:
                 t.cancel()

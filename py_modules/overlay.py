@@ -264,11 +264,11 @@ def draw(w, cr):
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(fs)
     rows = []
-    for ln in state["lines"][:14]:
-        warn = str(ln).startswith(("Нагорода", "Скоро", "Далі", "Reward", "Soon", "Next"))   # золотим (uk/en) — і перенесені частини теж
+    for ln in state["lines"][:17]:
+        warn = str(ln).startswith(("★", "Нагорода", "Скоро", "Далі", "Reward", "Soon", "Next"))   # золотим (uk/en) — і перенесені частини теж
         for i, part in enumerate(_wrap(cr, str(ln), box_w - 3 * pad)):
             rows.append((("  " + part) if i else part, warn))
-    rows = rows[:18]
+    rows = rows[:21]
     lh = fs * 1.35
     h = pad * 2 + (ts * 1.4 if state["title"] else 0) + lh * len(rows)
     x, y = _place(W, H, k, box_w, h)
