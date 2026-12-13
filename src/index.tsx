@@ -547,7 +547,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
         <PSelect label={t("Стиль")} value={style} options={styleOpts} onChange={(v) => setChoice({ style: v })} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <FButton style={{ ...btn, ...primary }} onClick={install}>
+        <FButton style={{ ...btn, ...primary }} onClick={() => install()}>
           {busy ? t("Завантажую…") : !f.installed ? t("Встановити фільтр") : differs ? t("Встановити вибраний") : f.update ? t("Оновити фільтр") : t("Перевстановити")}
         </FButton>
       </PanelSectionRow>
