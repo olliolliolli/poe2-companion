@@ -18,7 +18,7 @@ def _rules():
         (r"Monsters deal .* of Damage as Extra (Fire|Cold|Lightning|Chaos)", "deadly", (), _t("додатковий стихійний/хаос урон")),
         (r"increased Monster Damage", "deadly", (), _t("сильніший урон монстрів")),
         (r"Monsters have .* increased Attack, Cast and Movement Speed", "deadly", (), _t("швидші монстри")),
-        (r"Monsters have .* increased Critical Hit Chance", "deadly", (), _t("криты монстрів")),
+        (r"Monsters have .* increased Critical Hit Chance", "deadly", (), _t("крити монстрів")),
         (r"Monsters have 50% increased Area of Effect", "deadly", (), _t("більша площа атак")),
         (r"Rare Monsters have 1 additional Modifier", "deadly", (), _t("сильніші рарні монстри")),
         (r"Monsters have .* chance to Poison on Hit", "build", ("all",), _t("отрута")),

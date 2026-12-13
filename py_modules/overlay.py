@@ -201,6 +201,14 @@ def _mirror_tick():
 
 # ---------------- панель
 
+# toy API cairo бере один шрифт (Noto) без запасних — цих гліфів у ньому нема, малюються квадратиками
+_GLYPH = str.maketrans({"★": "•", "→": "->", "≥": ">=", "≈": "~"})
+
+
+def fix(t):
+    return str(t or "").translate(_GLYPH)
+
+
 def _cut(cr, text, width):
     """Обрізати з «…», якщо не влазить (довга назва зони чи гему)."""
     if cr.text_extents(text).x_advance <= width:
@@ -265,8 +273,8 @@ def draw(w, cr):
     cr.set_font_size(fs)
     rows = []
     for ln in state["lines"][:17]:
-        warn = str(ln).startswith(("★", "Нагорода", "Скоро", "Далі", "Reward", "Soon", "Next"))   # золотим (uk/en) — і перенесені частини теж
-        for i, part in enumerate(_wrap(cr, str(ln), box_w - 3 * pad)):
+        warn = str(ln).startswith(("★", "Нагорода", "Скоро", "Далі", "Reward", "Soon", "Next"))   # золотим (uk/en) — і перенесені частини теж; до fix(): ★ ще на місці
+        for i, part in enumerate(_wrap(cr, fix(ln), box_w - 3 * pad)):
             rows.append((("  " + part) if i else part, warn))
     rows = rows[:21]
     lh = fs * 1.35
@@ -286,7 +294,7 @@ def draw(w, cr):
         cr.set_font_size(ts)
         cr.set_source_rgb(*GOLD)
         cr.move_to(x + pad, cy + ts)
-        cr.show_text(_cut(cr, state["title"], box_w - 2 * pad))
+        cr.show_text(_cut(cr, fix(state["title"]), box_w - 2 * pad))
         cy += ts * 1.4
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(fs)
@@ -305,7 +313,6 @@ def _draw_note(cr, W, H, k, note):
     """Картка після L4 (ціна предмета / вердикт вейстоуна) у стилі тултіпа PoE2: по центру внизу,
     над підказками кнопок гри. Рамка — золота для ціни, колір вердикту для вейстоуна."""
     fs, ts, ps, pad = 18 * k, 21 * k, 26 * k, 14 * k
-    fix = lambda t: str(t or "").replace("≈", "~").replace("→", "-")   # noqa: E731 — цих гліфів нема в шрифті cairo
     lines = [fix(x) for x in (note.get("lines") or []) if x][:3]
     big = fix(note.get("big"))
     note = dict(note, title=fix(note.get("title")))

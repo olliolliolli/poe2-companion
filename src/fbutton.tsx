@@ -1,14 +1,16 @@
-import { DialogButton } from "@decky/ui";
+import { DialogButton, DialogButtonProps } from "@decky/ui";
 import { useState } from "react";
 
-export function FButton({ style, ...rest }: any) {
+/** Кнопка плагіна з помітним фокусом геймпада. Типізована як DialogButton: onClick отримує подію кліку,
+ *  тож функцію з власними параметрами треба загортати — `onClick={() => install()}`, не `onClick={install}`. */
+export function FButton({ style, ...rest }: DialogButtonProps) {
   const [focus, setFocus] = useState(false);
   return (
     <DialogButton
       {...rest}
       noFocusRing
-      onGamepadFocus={() => setFocus(true)}
-      onGamepadBlur={() => setFocus(false)}
+      onGamepadFocus={(e) => { setFocus(true); rest.onGamepadFocus?.(e); }}
+      onGamepadBlur={(e) => { setFocus(false); rest.onGamepadBlur?.(e); }}
       style={{
         transition: "transform 0.08s, box-shadow 0.08s",
         ...style,
