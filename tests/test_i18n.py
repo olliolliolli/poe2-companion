@@ -28,7 +28,10 @@ def _py_keys():
 
 
 def _ts_keys():
-    src = open(os.path.join(ROOT, "src", "index.tsx"), encoding="utf-8").read()
+    # усі модулі інтерфейсу (з 1.10 частину index.tsx винесено в logic.ts, filtertab.tsx, watch.ts…)
+    d = os.path.join(ROOT, "src")
+    src = "\n".join(open(os.path.join(d, n), encoding="utf-8").read() for n in sorted(os.listdir(d))
+                    if n.endswith((".ts", ".tsx")) and n != "i18n_en.ts")
     out = []
     for m in re.finditer(r'\bt\(\s*("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\$]|\\.)*`)', src):
         lit = m.group(1)
