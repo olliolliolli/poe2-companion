@@ -172,12 +172,35 @@ def stats_index():
     return c["idx"]
 
 
+def _loose(key):
+    """Ключ без однини/множини й «an additional»: предмет пише «Loads 2 additional bolts», «Has 2 Charm Slots»,
+    а довідник ринку — «Loads an additional bolt», «Has # Charm Slot» (у EE2 це кілька matchers на стат)."""
+    k = re.sub(r"\ban additional\b", "# additional", key.replace(" (global)", ""))
+    return re.sub(r"\b([a-z]{3,})s\b", r"\1", k)
+
+
+_LOOSE = {}
+
+
+def _loose_index(idx, kind):
+    key = (id(idx), kind)
+    if key not in _LOOSE:
+        li = {}
+        for k, v in idx.get(kind, {}).items():
+            li.setdefault(_loose(k), []).extend(v)
+        _LOOSE.clear()                                            # лише для поточного довідника
+        _LOOSE[key] = li
+    return _LOOSE[key]
+
+
 def _stat_id(idx, mod, cat, kind="explicit"):
     key = _norm(mod)
     neg = False
     cands = idx.get(kind, {}).get(key)
     if not cands and "reduced" in key:
         cands, neg = idx.get(kind, {}).get(key.replace("reduced", "increased")), True
+    if not cands:
+        cands, neg = _loose_index(idx, kind).get(_loose(key)), False
     if not cands:
         return None, False
     if cat.startswith(LOCAL_CATS):
@@ -191,7 +214,7 @@ def _stat_id(idx, mod, cat, kind="explicit"):
 def _value(mod):
     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", mod)]
     if not nums:
-        return None
+        return 1.0 if re.search(r"(?i)\ban additional\b", mod) else None   # «fire an additional Arrow» = 1
     if re.search(r"(?i)adds .* to ", mod) and len(nums) >= 2:
         return (nums[0] + nums[1]) / 2                  # «Adds 5 to 82» — ринок шукає за середнім
     return nums[0]
@@ -199,15 +222,33 @@ def _value(mod):
 
 # ------------------------------------------------------------------ запит на ринок
 
-RES = re.compile(r"(?i)^\+?\d+% to (fire|cold|lightning) resistance$")
-RES2 = re.compile(r"(?i)^\+?\d+% to (fire|cold|lightning) and (fire|cold|lightning|chaos) resistances$")
-ALLRES = re.compile(r"(?i)^\+?\d+% to all elemental resistances$")
-CHAOS = re.compile(r"(?i)^\+?\d+% to chaos resistance$")
-LIFE = re.compile(r"(?i)^\+?\d+ to maximum life$")
+# Звірено з Kvan7/Exiled-Exchange-2 (MIT): renderer/src/web/price-check/filters/{create-stat-filters,util}.ts,
+# pseudo/index.ts. Звідти — ідеї (код написано заново): псевдо-суми з усіх джерел, крім рун (і з імпліцитів);
+# гібридні резисти й атрибути розкладаються на складові; мінімум = значення −10 %, але не нижче нижньої межі
+# ролу N(a-b); моди низьких тирів не вимагаємо (у EE2 за замовчуванням увімкнені лише Tier ≤ 2).
+RES = re.compile(r"(?i)^\+?(\d+(?:\.\d+)?)% to (all elemental|fire|cold|lightning|chaos)"
+                 r"(?: and (fire|cold|lightning|chaos))? resistances?$")
+ATTR = re.compile(r"(?i)^\+?(\d+) to (strength|dexterity|intelligence)(?: and (strength|dexterity|intelligence))?$")
+LIFE = re.compile(r"(?i)^\+?(\d+) to maximum life$")
+PSEUDO_SKIP = ("rune",)                  # руну перебивають за копійки — у ціну предмета не рахуємо
+LOW_TIER = 4                             # тир 5+ (1 — найкращий) не вимагаємо, якщо є хоча б два кращі моди
 
 
-def _min(v, k):
-    return int(v) if v <= 9 else math.floor(v * k)             # «+3 до рівня скілів» — не 2
+def _min(v, k, lo=None):
+    """Мінімум для пошуку: −(1−k) від значення; малі числа («+3 до рівня скілів») — точно; не нижче межі ролу lo."""
+    m = int(v) if v <= 9 else math.floor(v * k)
+    if lo is not None and m < lo <= v:
+        m = int(lo) if float(lo).is_integer() else round(lo, 2)     # 3.11 для «+3.45(3.11-3.8)%», не 4 > значення
+    return m
+
+
+def _roll_lo(m, rng):
+    """Нижня межа ролу для значення _value(m): «Adds a to b» — середнє нижніх меж."""
+    if not rng:
+        return None
+    if re.search(r"(?i)adds .* to ", m) and len(rng) >= 2:
+        return (rng[0][0] + rng[1][0]) / 2
+    return rng[0][0]
 
 
 def build_query(item, relax=0):
@@ -218,49 +259,73 @@ def build_query(item, relax=0):
     idx = stats_index()
     mods = item.get("mods") or []
     mk = item.get("mod_kinds") or [""] * len(mods)
-    life = ele = chaos = 0.0
-    filters, used = [], []
+    rngs = item.get("ranges") or [None] * len(mods)
+    tiers = item.get("tiers") or {}
+    tot = {"life": 0.0, "ele": 0.0, "chaos": 0.0, "strength": 0.0, "dexterity": 0.0, "intelligence": 0.0}
+    own = set()                          # суми, до яких є внесок не з імпліцита — лише для них ставимо фільтр
+    cands, used_p, strong = [], [], 0
     k_mul = 0.9 if not relax else 0.75
-    for m0, kind in zip(mods, mk):
-        if kind in SKIP_KINDS:
+    for m0, kind, rng in zip(mods, mk, rngs):
+        if kind in PSEUDO_SKIP:
             continue
         m = BR.sub(r"\1", m0)
         v = _value(m)
-        if LIFE.match(m) and v:
-            life += v
-        elif RES.match(m) and v:
-            ele += v
-        elif RES2.match(m) and v:
-            h = RES2.match(m)
-            ele += v
-            if h.group(2).lower() == "chaos":
-                chaos += v
-            else:
-                ele += v
-        elif ALLRES.match(m) and v:
-            ele += 3 * v
-        elif CHAOS.match(m) and v:
-            chaos += v
+        r, a, lf = RES.match(m), ATTR.match(m), LIFE.match(m)
+        hit = []
+        if lf:
+            hit = [("life", v)]
+        elif r:
+            parts = [x.lower() for x in (r.group(2), r.group(3)) if x]
+            for p in parts:
+                if p == "all elemental":
+                    hit.append(("ele", 3 * v))
+                else:
+                    hit.append(("chaos" if p == "chaos" else "ele", v))
+        elif a:
+            hit = [(x.lower(), v) for x in (a.group(2), a.group(3)) if x]
+        if hit:
+            for key, val in hit:
+                tot[key] += val
+                if kind not in SKIP_KINDS:
+                    own.add(key)
+            if kind not in SKIP_KINDS:
+                used_p.append(m0)
+                strong += tiers.get(m0) is not None and tiers[m0] <= LOW_TIER
+            continue
+        if kind in SKIP_KINDS:
+            continue
+        sid, neg = _stat_id(idx, m, cat)
+        if not sid or v is None or neg:
+            continue
+        lo, tier = (_roll_lo(m, rng) if not relax else None), tiers.get(m0)
+        same = next((c for c in cands if c["id"] == sid), None)
+        if same:                         # два моди одного стату (41% і 103% increased Armour) — ринок порівнює суму
+            same["v"] += v
+            same["lo"] = same["lo"] + lo if same["lo"] is not None and lo is not None else None
+            same["tier"] = min(x for x in (same["tier"], tier) if x is not None) if (same["tier"] or tier) else None
+            same["m"].append(m0)
         else:
-            sid, neg = _stat_id(idx, m, cat)
-            if not sid or v is None or neg:
-                continue
-            filters.append({"id": sid, "value": {"min": _min(v, k_mul)}})
-        used.append(m0)
-    pseudo = []
-    if life >= 30:
-        pseudo.append({"id": "pseudo.pseudo_total_life", "value": {"min": math.floor(life * k_mul)}})
-    if ele >= 20:
-        pseudo.append({"id": "pseudo.pseudo_total_elemental_resistance", "value": {"min": math.floor(ele * k_mul)}})
-    if chaos >= 10:
-        pseudo.append({"id": "pseudo.pseudo_total_chaos_resistance", "value": {"min": math.floor(chaos * k_mul)}})
+            cands.append({"m": [m0], "id": sid, "v": v, "lo": lo, "tier": tier})
+    # EE2 за замовчуванням вимагає лише моди Tier ≤ 2; ми м'якше — відкидаємо тир 5+, коли є хоча б два кращі
+    # (рахуються й моди, що пішли в псевдо-суми: життя, резисти, атрибути)
+    strong += sum(1 for c in cands if c["tier"] is not None and c["tier"] <= LOW_TIER)
+    if strong >= 2:
+        cands = [c for c in cands if c["tier"] is None or c["tier"] <= LOW_TIER]
+    pseudo, counted = [], []
+    for key, pid, need in (("life", "pseudo_total_life", 30), ("ele", "pseudo_total_elemental_resistance", 20),
+                           ("chaos", "pseudo_total_chaos_resistance", 10)):
+        if key in own and tot[key] >= need:
+            pseudo.append({"id": f"pseudo.{pid}", "value": {"min": math.floor(tot[key] * k_mul)}})
+    for key in ("strength", "dexterity", "intelligence"):          # атрибути — серед «count», як звичайні моди
+        if key in own and tot[key] >= 10:
+            counted.append({"id": f"pseudo.pseudo_total_{key}", "value": {"min": _min(tot[key], k_mul)}})
+    filters = (counted + [{"id": c["id"], "value": {"min": _min(c["v"], k_mul, c["lo"])}} for c in cands])[:8]
     if not pseudo and not filters:
         return None, []
     stats = []
     if pseudo:
         stats.append({"type": "and", "filters": pseudo})
     if filters:
-        filters = filters[:8]
         need = len(filters) - (1 if len(filters) >= 3 else 0) - relax
         stats.append({"type": "count", "value": {"min": max(1, need)}, "filters": filters})
     rar = "magic" if (item.get("rarity") or "").lower() == "magic" else "rare"
@@ -270,7 +335,7 @@ def build_query(item, relax=0):
                                "trade_filters": {"filters": {"collapse": {"option": "true"}}},
                                "misc_filters": {"filters": {"corrupted": {"option": "true" if item.get("corrupted") else "false"}}}}},
          "sort": {"price": "asc"}}
-    return q, used
+    return q, used_p + [x for c in cands for x in c["m"]]
 
 
 # ------------------------------------------------------------------ курси й ціни poe.ninja
