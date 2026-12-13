@@ -228,6 +228,11 @@ const EN: Record<string, string> = {
   "Оверлей увімкнено": "Overlay on",
   "Оверлей вимкнено": "Overlay off",
   "🤝 Покупець: {who}": "🤝 Buyer: {who}",
+  "Час підняти строгість фільтра": "Time to raise filter strictness",
+  "{why}: зараз {cur}, радимо {target}.": "{why}: now {cur}, recommended {target}.",
+  "Встановити {target}": "Install {target}",
+  "Лут-фільтр: час підняти строгість": "Loot filter: time to raise strictness",
+  "{why}: {cur} → {target}. PoE2 Companion → Фільтр — одна кнопка.": "{why}: {cur} → {target}. PoE2 Companion → Filter — one button.",
 };
 
 export default EN;

@@ -286,6 +286,30 @@ def fetch_filter(strictness, style, tag=None):
     raise RuntimeError(_t("не вдалося завантажити фільтр ({last}), а збереженої копії немає", last=last))
 
 
+def filter_suggestion(st, cur=None):
+    """Коли підняти строгість фільтра NeverSink плагіна: друга половина кампанії → 2, мапи (або 65+) → 3, 80+ → 4.
+    Лише вгору від встановленої; None — нічого радити (гра не йде, фільтра плагіна нема, або вже строгіше)."""
+    if not st or not st.get("running"):
+        return None
+    cur = cur if cur is not None else (load_json(os.path.join(DATA, "filter.json"), {}) or {})
+    cs = cur.get("strictness")
+    if cs not in STRICTNESS:
+        return None
+    lvl = st.get("level") or 0
+    act = (st.get("guide") or {}).get("act") or 0
+    if lvl >= 80:
+        target, why = "4-VERY-STRICT", _t("пізній ендгейм (80+ рівень)")
+    elif st.get("in_map") or lvl >= 65:
+        target, why = "3-STRICT", _t("почались мапи")
+    elif lvl >= 45 or act >= 4:
+        target, why = "2-SEMI-STRICT", _t("друга половина кампанії")
+    else:
+        return None
+    if STRICTNESS.index(target) <= STRICTNESS.index(cs):
+        return None
+    return {"target": target, "current": cs, "style": cur.get("style") or "DEFAULT", "why": why}
+
+
 def ns_name(strictness, style):
     """Назва як на сайті NeverSink: «NeverSink's filter 2 - 1-REGULAR» / «… - 0-SOFT (darkmode)»."""
     return os.path.splitext(os.path.basename(filter_path(strictness, style)))[0].strip()

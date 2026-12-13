@@ -175,4 +175,7 @@ EN = {
     "Уніки: {list}": "Uniques: {list}",
     "вкладка «{tab}», {x}:{y}": "tab “{tab}”, {x}:{y}",
     "Покупець: {who}": "Buyer: {who}",
+    "пізній ендгейм (80+ рівень)": "late endgame (level 80+)",
+    "почались мапи": "maps have started",
+    "друга половина кампанії": "second half of the campaign",
 }
