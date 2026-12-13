@@ -16,10 +16,11 @@ import { LANG, t } from "./i18n";
 import bannerUrl from "../assets/banner.jpg";
 import iconUrl from "../assets/icon.jpg";
 import plateUrl from "../assets/plate.jpg";
+import { bindL4, bindR4, unbindL4, unbindR4 } from "./bindings";
 import { useGamepadScroll } from "./scroll";
 import {
   activateFilter, cache, clientState, deleteBuild, err, getDownloads, getPrices, getStatus, importBuild, importBundle,
-  itemSettings, l4Backup, l4GetBackup, l4SetState, markChecked, overlaySettings, r4Backup, r4GetBackup, r4SetState,
+  itemSettings, markChecked, overlaySettings,
   readBuild, refreshLatest, setItemCompare, setOverlay, setPriceCheck, toast,
 } from "./backend";
 import { Card, H, InfoRow, PToggle } from "./controls";
@@ -779,167 +780,6 @@ function PricesTab() {
 }
 
 // ------------------------------------------------------------------ вкладка «Предмети»
-
-// ---- прив'язка L4 → Ctrl+C через редактор розкладок Steam (той самий, що в «Налаштування контролера»)
-const POE2 = 2694490, SRC_SW = 5, IN_L4 = 55, IN_R4 = 56, T_KEY = 1, K_LCTRL = 103, K_C = 6;
-const K_PAUSE = 72; // Steam keyboard_key = HID usage: 72 = Pause/Break (у X — keysym Pause); PoE2 її не використовує
-const CCS = () => (window as any).controllerConfiguratorStore;
-
-async function openBtn(input: number, missing: string) {
-  const s = CCS();
-  if (!s) throw new Error(t("редактор розкладок Steam недоступний (оновлення Steam?)"));
-  if (s.BIsPreviewing || s.m_locationPathname)
-    throw new Error(t("Закрий налаштування контролера Steam і спробуй ще раз"));
-  const c = (s.m_controllerList || []).find((x: any) => x.eControllerType === 102) ?? (s.m_controllerList || [])[0];
-  if (!c) throw new Error(t("вбудований контролер не знайдено"));
-  s.EnsureEditingConfiguration(POE2, c.nControllerIndex);
-  await s.m_updatingEditingConfigurationPromise;
-  const cfg = s.EditingConfiguration;
-  if (s.EditingConfigurationAppId !== POE2 || !cfg) throw new Error(t("Steam не відкрив розкладку PoE2"));
-  const set = cfg.sets?.[0];
-  const group = set?.source_bindings?.find((b: any) => b.key === SRC_SW)?.active_group;
-  const inp = group?.inputs?.find((i: any) => i.key === input);
-  if (!set || !group || group.mode !== 16 || !inp) throw new Error(missing);
-  return { idx: c.nControllerIndex, cfg, set, group, inp };
-}
-const openL4 = () => openBtn(IN_L4, t("L4 не знайдено в розкладці PoE2"));
-const openR4 = () => openBtn(IN_R4, t("R4 не знайдено в розкладці PoE2"));
-
-const setL4 = (ctx: any, i: number, nb?: any) => setBtn(ctx, IN_L4, i, nb);
-const setR4 = (ctx: any, i: number, nb?: any) => setBtn(ctx, IN_R4, i, nb);
-
-async function setBtn(ctx: any, input: number, bindingIndex: number, nb?: any) {
-  const s = CCS();
-  const m: any = {
-    action_set_key: ctx.set.key, source_binding_key: SRC_SW, input_key: input, activator_index: 0,
-    binding_index: bindingIndex, modeid: ctx.group.modeid, mode_shift: !!ctx.group.mode_shift, source_mode: ctx.group.mode,
-  };
-  if (nb) m.new_binding = nb;
-  s.SetControllerInputBinding(POE2, m);
-  await s.m_updatingEditingConfigurationPromise;
-  s.SaveEditingConfiguration(POE2);
-  await s.m_updatingEditingConfigurationPromise;
-}
-
-const keysOf = (inp: any) => (inp?.activators?.[0]?.bindings ?? []).map((b: any) => b?.keyboard_key?.key ?? (b?.type === T_KEY ? -1 : `t${b?.type}`));
-const isOurs = (inp: any) => inp?.activators?.length === 1 && JSON.stringify(keysOf(inp)) === JSON.stringify([K_LCTRL, K_C]);
-
-const isR4Ours = (inp: any) => inp?.activators?.length === 1 && JSON.stringify(keysOf(inp)) === JSON.stringify([K_PAUSE]);
-
-async function bindR4(): Promise<string> {
-  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
-  try {
-    return await bindR4Inner();
-  } finally {
-    restoreEditor(prev);
-  }
-}
-
-async function unbindR4(): Promise<string> {
-  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
-  try {
-    return await unbindR4Inner();
-  } finally {
-    restoreEditor(prev);
-  }
-}
-
-async function bindR4Inner(): Promise<string> {
-  let ctx = await openR4();
-  if (isR4Ours(ctx.inp)) {
-    await r4SetState(true);
-    return "already";
-  }
-  const acts = ctx.inp.activators ?? [];
-  if (acts.length === 0) throw new Error(t("R4 у розкладці PoE2 порожній — прив'яжи вручну: R4 → Pause"));
-  if (ctx.cfg.sets.length !== 1 || acts.length !== 1 || acts[0].activation !== 1 || (acts[0].bindings ?? []).length !== 1)
-    throw new Error(t("R4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: R4 → Pause"));
-  const bk = await r4Backup({ activators: acts, url: ctx.cfg.url ?? "" });
-  if (!bk.ok || !bk.backup) throw new Error(t("Не вдалося зберегти резервну копію R4 — нічого не змінював"));
-  await setR4(ctx, 0, { type: T_KEY, keyboard_key: { key: K_PAUSE } }); // замість A (gamepad_button 3)
-  ctx = await openR4();
-  if (!isR4Ours(ctx.inp)) throw new Error(t("Steam не зберіг прив'язку — спробуй ще раз або вручну"));
-  await r4SetState(true);
-  return "done";
-}
-
-async function unbindR4Inner(): Promise<string> {
-  const ctx = await openR4();
-  if (!isR4Ours(ctx.inp)) {
-    await r4SetState(false);
-    return "changed";
-  }
-  const b = await r4GetBackup();
-  const orig = b.ok ? b.backup?.activators?.[0]?.bindings?.[0] : null;
-  await setR4(ctx, 0, orig ?? undefined); // повернути A; без копії — прибрати Pause
-  await r4SetState(false);
-  return "done";
-}
-
-/** Повернути редактор Steam до гри, яку він редагував до нас. */
-function restoreEditor(prev: { app: number | null; idx: number | null }) {
-  const s = CCS();
-  try {
-    if (s && prev.app != null && prev.app > 0 && prev.app !== POE2) s.EnsureEditingConfiguration(prev.app, prev.idx);
-  } catch {
-    /* не критично */
-  }
-}
-
-async function bindL4(): Promise<string> {
-  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
-  try {
-    return await bindL4Inner();
-  } finally {
-    restoreEditor(prev);
-  }
-}
-
-async function unbindL4(): Promise<string> {
-  const prev = { app: CCS()?.m_appId ?? null, idx: CCS()?.m_unControllerIndex ?? null };
-  try {
-    return await unbindL4Inner();
-  } finally {
-    restoreEditor(prev);
-  }
-}
-
-async function bindL4Inner(): Promise<string> {
-  let ctx = await openL4();
-  if (isOurs(ctx.inp)) {
-    await l4SetState(true);
-    return "already";
-  }
-  const acts = ctx.inp.activators ?? [];
-  if (acts.length === 0) throw new Error(t("L4 у розкладці PoE2 порожній — прив'яжи вручну: L4 → Left Control + C"));
-  if (ctx.cfg.sets.length !== 1 || acts.length !== 1 || acts[0].activation !== 1 || (acts[0].bindings ?? []).length !== 1)
-    throw new Error(t("L4 у твоїй розкладці PoE2 налаштовано по-особливому — не чіпаю. Прив'яжи вручну: L4 → Left Control + C"));
-  const bk = await l4Backup({ activators: acts, url: ctx.cfg.url ?? "" });
-  if (!bk.ok || !bk.backup) throw new Error(t("Не вдалося зберегти резервну копію L4 — нічого не змінював"));
-  await setL4(ctx, 0, { type: T_KEY, keyboard_key: { key: K_LCTRL } });
-  ctx = await openL4();
-  await setL4(ctx, ctx.inp.activators[0].bindings.length, { type: T_KEY, keyboard_key: { key: K_C } });
-  ctx = await openL4();
-  if (!isOurs(ctx.inp)) throw new Error(t("Steam не зберіг прив'язку — спробуй ще раз або вручну"));
-  await l4SetState(true);
-  return "done";
-}
-
-async function unbindL4Inner(): Promise<string> {
-  const ctx = await openL4();
-  if (!isOurs(ctx.inp)) {
-    await l4SetState(false);
-    return "changed";                         // гравець змінив L4 сам — не чіпаємо
-  }
-  const b = await l4GetBackup();
-  const orig = b.ok ? b.backup?.activators?.[0]?.bindings?.[0] : null;
-  await setL4(ctx, 1);                        // прибрати C
-  const ctx2 = await openL4();
-  if (orig) await setL4(ctx2, 0, orig);       // повернути, що було (зазвичай кнопка X)
-  else await setL4(ctx2, 0);                  // копії немає — прибрати й Ctrl, лишити L4 порожнім
-  await l4SetState(false);
-  return "done";
-}
 
 function ItemsTab() {
   const [st, setSt] = useState<ItemSt | null>(null);
