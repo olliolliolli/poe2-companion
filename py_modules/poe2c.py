@@ -1150,6 +1150,42 @@ def _slot_label(inv_id):
     return names.get(inv_id, inv_id or "")
 
 
+_BASE_CLS = {}
+
+
+def base_class_of(base):
+    """Клас бази зброї/другої руки з даних гри (py_modules/base_classes.json): Corroded Longsword → Two Hand Sword."""
+    if not _BASE_CLS:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "base_classes.json")
+        _BASE_CLS.update(load_json(p, {}) or {})
+        _BASE_CLS.setdefault("", "")
+    return _BASE_CLS.get(base or "", "")
+
+
+def weapon_kind(cls):
+    kinds = {"Two Hand Sword": _t("дворучний меч"), "One Hand Sword": _t("одноручний меч"), "Dagger": _t("кинджал"),
+             "Two Hand Axe": _t("дворучна сокира"), "One Hand Axe": _t("одноручна сокира"),
+             "Two Hand Mace": _t("дворучна булава"), "One Hand Mace": _t("одноручна булава"), "Spear": _t("спис"),
+             "Bow": _t("лук"), "Crossbow": _t("арбалет"), "Staff": _t("посох"), "Wand": _t("жезл"),
+             "Sceptre": _t("скіпетр"), "Claw": _t("кіготь"), "Flail": _t("ціп"), "Talisman": _t("талісман"),
+             "Buckler": _t("баклер"), "Focus": _t("фокус"), "Quiver": _t("сагайдак"), "TowerShield": _t("щит"),
+             "CrestShield": _t("щит")}
+    return kinds.get(cls or "", "")
+
+
+RE_TRADE = re.compile(r"(?i)(?:I would like|I'd like) to buy your (?P<item>.+?) (?:listed for|for my) "
+                      r"(?P<price>[\d.,]+ [^()]+?) in (?P<league>.+?)"
+                      r"(?: \(stash tab \"(?P<tab>[^\"]*)\"; position: left (?P<x>\d+), top (?P<y>\d+)\)|\.|$)")
+
+
+def trade_request(msg):
+    """Шепіт з торгового сайту → {item, price, league, tab, x, y} або None."""
+    m = RE_TRADE.search(msg or "")
+    if not m:
+        return None
+    return {k: (m.group(k) or "").strip() for k in ("item", "price", "league", "tab", "x", "y")}
+
+
 def _build_for(level, docs, cls):
     """(дані, назва, файл, етапний?) — етап під рівень свого класу, інакше найсвіжіший білд цього класу."""
     st = stage_for(level, docs, cls)
@@ -1273,9 +1309,12 @@ def build_now(level, cls=None, docs=None, ahead=6):
         if not (a <= level <= b):
             continue
         txt = plain(g.get("additional_text") or "")
-        first = txt.split("\n")[0] if txt else ""
-        gear.append({"slot": _slot_label(g.get("inventory_id")),
-                     "unique": g.get("unique_name") or "", "hint": first[:60]})
+        rows = [r.strip() for r in txt.split("\n") if r.strip()] if txt else []
+        first = rows[0] if rows else ""
+        mods = [re.sub(r"^\d+\.\s*", "", r) for r in rows[1:] if re.match(r"^\d+\.", r)][:2]
+        gear.append({"slot": _slot_label(g.get("inventory_id")), "inv": g.get("inventory_id") or "",
+                     "unique": g.get("unique_name") or "", "hint": first[:60], "base": first[:60],
+                     "cls": base_class_of(first), "mods": mods})
     notes = []
     for p_ in data.get("passives") or []:
         if isinstance(p_, dict) and p_.get("additional_text"):
@@ -1505,6 +1544,8 @@ def overlay_view(st):
             lines.append(_t("Нагорода: {items}", items=", ".join(g["rewards"][:2])))
     elif st.get("zone"):
         title = st["zone"] + (" · " + _t("рівень зони {n}", n=st["area_level"]) if st.get("area_level") and not st.get("town") else "")
+    if not st.get("in_map"):
+        lines[:0] = ["★ " + b for b in quest_bonus(st.get("zone"))]   # не пропусти постійний бонус — першим рядком
     if st.get("level"):
         lines.append(_t("Рівень {n}", n=st["level"]) + (" " + _t("(останній відомий)") if st.get("level_guess") else "")
                      + (f" · {st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
@@ -1520,4 +1561,44 @@ def overlay_view(st):
             else:
                 what = g["name"] + (" + " + ", ".join(g["supports"]) if g.get("supports") else "")
             lines.append(_t("Далі з {lvl}: {what}", lvl=g["from"], what=what))
+        lines += gear_lines(t.get("gear") or [])
     return title, lines
+
+
+_BONUS = {}
+
+
+def quest_bonus(zone):
+    """Постійні бонуси кампанії в цій зоні (py_modules/quest_bonus.json), поточною мовою."""
+    if not zone:
+        return []
+    if not _BONUS:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quest_bonus.json")
+        _BONUS.update(load_json(p, {}) or {})
+        _BONUS.setdefault("_about", "")
+    items = _BONUS.get(zone) or _BONUS.get(re.sub(r"\s*\((Past|Present)\)$", "", zone)) or []
+    lang = "uk" if i18n.LANG == "uk" else "en"
+    return [b.get(lang) or b.get("en") or "" for b in items if isinstance(b, dict)]
+
+
+def gear_lines(gear):
+    """Що шукати зі зброї за етапом білда: «Зброя: дворучний меч (Corroded Longsword) — Adds 1 to 4 Physical Damage»;
+    уніки автора для інших слотів."""
+    out, uniq = [], []
+    for g in gear:
+        inv = g.get("inv") or ""
+        if inv.startswith(("Weapon", "Offhand")):
+            kind = weapon_kind(g.get("cls"))
+            what = g.get("unique") or g.get("base") or ""
+            if not what:
+                continue
+            desc = f"{kind} ({what})" if kind and what else (kind or what)
+            if g.get("mods") and not g.get("unique"):
+                desc += " — " + g["mods"][0]
+            label = _t("2-й набір") if inv.endswith("2") else _t("Зброя")
+            out.append(f"{label}: {desc}")
+        elif g.get("unique"):
+            uniq.append(f"{g['unique']} ({g.get('slot') or inv})")
+    if uniq:
+        out.append(_t("Уніки: {list}", list=", ".join(uniq[:2])))
+    return out[:3]

@@ -227,6 +227,7 @@ const EN: Record<string, string> = {
   "Налаштувати R4 для оверлею": "Set up R4 for the overlay",
   "Оверлей увімкнено": "Overlay on",
   "Оверлей вимкнено": "Overlay off",
+  "🤝 Покупець: {who}": "🤝 Buyer: {who}",
 };
 
 export default EN;

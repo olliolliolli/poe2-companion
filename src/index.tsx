@@ -1752,6 +1752,8 @@ function stageWatch() {
 
 const onItem = (r: ItemRes) =>
   toaster.toast({ title: `${verdictOf(r)}: ${r.title}`, body: r.lines.slice(0, 3).join(" · "), duration: 7000 });
+const onTrade = (r: { who: string; item: string; price: string }) =>
+  toaster.toast({ title: t("🤝 Покупець: {who}", { who: r.who }), body: `${r.item} · ${r.price}`, duration: 15000 });
 const onOvl = (r: { enabled: boolean }) =>
   toaster.toast({ title: "PoE2 Companion", body: r.enabled ? t("Оверлей увімкнено") : t("Оверлей вимкнено"), duration: 2000 });
 const onPrice = (r: PriceRes) =>
@@ -1763,6 +1765,7 @@ export default definePlugin(() => {
   addEventListener<[ItemRes]>("p2c_item", onItem);
   addEventListener<[PriceRes]>("p2c_price", onPrice);
   addEventListener<[{ enabled: boolean }]>("p2c_ovl", onOvl);
+  addEventListener<[{ who: string; item: string; price: string }]>("p2c_trade", onTrade);
   return {
   name: "PoE2 Companion",
   titleView: (
@@ -1780,6 +1783,7 @@ export default definePlugin(() => {
     removeEventListener("p2c_item", onItem);
     removeEventListener("p2c_price", onPrice);
     removeEventListener("p2c_ovl", onOvl);
+    removeEventListener("p2c_trade", onTrade);
   },
 };
 });
