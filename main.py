@@ -132,6 +132,7 @@ class Plugin:
             st["maps"] = P.map_summary(runs, getattr(self, "price_log", [])) if runs else None
             st["in_map"] = bool(runs and runs[-1]["open"] and runs[-1]["name"] == st.get("zone"))
             self.whispers = st.pop("whispers", None) or []
+            st["filter_hint"] = P.filter_suggestion(st)
             st.update(found=True, running=True)
         self.now_c = (time.time(), st)
         return st

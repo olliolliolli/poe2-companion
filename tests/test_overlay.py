@@ -102,5 +102,17 @@ class QuestBonus(unittest.TestCase):
             i18n.set_lang("uk")
 
 
+class FilterHint(unittest.TestCase):
+    def test_suggestion(self):
+        cur = {"strictness": "1-REGULAR", "style": "DEFAULT"}
+        self.assertIsNone(P.filter_suggestion({"running": True, "level": 20}, cur))
+        self.assertEqual(P.filter_suggestion({"running": True, "level": 47}, cur)["target"], "2-SEMI-STRICT")
+        self.assertEqual(P.filter_suggestion({"running": True, "level": 60, "in_map": True}, cur)["target"], "3-STRICT")
+        self.assertEqual(P.filter_suggestion({"running": True, "level": 82}, cur)["target"], "4-VERY-STRICT")
+        self.assertIsNone(P.filter_suggestion({"running": True, "level": 70}, {"strictness": "3-STRICT"}))   # уже так
+        self.assertIsNone(P.filter_suggestion({"running": False, "level": 90}, cur))
+        self.assertIsNone(P.filter_suggestion({"running": True, "level": 90}, {}))                       # фільтра плагіна нема
+
+
 if __name__ == "__main__":
     unittest.main()

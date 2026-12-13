@@ -41,7 +41,9 @@ type Tracker = { build: string; level: number; now: Gem[]; soon: Gem[]; gear: { 
 type Guide = { act: number; tips: string[]; rewards: string[] };
 type MapSum = { maps: number; avg_s: number | null; per_hour: number | null; deaths: number; checked_n: number; checked_ex: number;
   last: { name: string; level: number; dur: number | null; deaths: number; open: boolean }[] };
+type FilterHint = { target: string; current: string; style: string; why: string };
 type Client = {
+  filter_hint?: FilterHint | null;
   found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; tracker?: Tracker | null;
   guide?: Guide | null; maps?: MapSum | null; level_guess?: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
@@ -462,15 +464,16 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
       setBusy(false);
     }
   };
-  const install = () =>
+  const install = (s: string = strict, sty: string = style) =>
     run(async () => {
       if (!st.docs) {
         toast("PoE2 Companion", t("Спершу один раз запусти PoE2 — гра створить свої теки"));
         return;
       }
-      const r = await installFilter(strict, style).catch((e) => ({ ok: false as const, error: String(e) }));
+      const r = await installFilter(s, sty).catch((e) => ({ ok: false as const, error: String(e) }));
       if (!r.ok) { err(r); return; }
-      const nm = r.name || chosen;
+      if (s !== strict || sty !== style) setChoice({ strict: s, style: sty });
+      const nm = r.name || nsName(s, sty);
       const body = r.switch === "switched"
         ? t("У грі тепер «{nm}» — діятиме з наступного запуску", { nm })
         : r.switch === "pending"
@@ -489,8 +492,29 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
       reload();
     });
   const name = f.name || chosen;
+  const [hint, setHint] = useState<FilterHint | null>(nowCache?.filter_hint ?? null);
+  useEffect(() => {
+    clientState().then((r) => r.ok && setHint(r.filter_hint ?? null)).catch(() => undefined);
+  }, [f.strictness]);
   return (
     <>
+      {hint && (
+        <PanelSectionRow>
+          <Card style={{ border: `1px solid ${GOLD}` }}>
+            <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>{t("Час підняти строгість фільтра")}</div>
+            <div style={{ marginTop: 4 }}>
+              {t("{why}: зараз {cur}, радимо {target}.", { why: hint.why, cur: t(STRICT_UA[hint.current] || hint.current), target: t(STRICT_UA[hint.target] || hint.target) })}
+            </div>
+          </Card>
+        </PanelSectionRow>
+      )}
+      {hint && (
+        <PanelSectionRow>
+          <FButton style={{ ...btn, ...primary }} onClick={() => install(hint.target, hint.style)}>
+            {busy ? t("Завантажую…") : t("Встановити {target}", { target: t(STRICT_UA[hint.target] || hint.target) })}
+          </FButton>
+        </PanelSectionRow>
+      )}
       <PanelSectionRow>
         <Card>
           <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD, letterSpacing: "0.8px" }}>{t("Лут-фільтр NeverSink")}</div>
@@ -1710,6 +1734,24 @@ function stageWatch() {
       if (!r.ok || !r.running) {
         lastStage = "";
         return;
+      }
+      const fh = r.filter_hint;
+      if (fh) {
+        let shown = "";
+        try {
+          shown = localStorage.getItem("p2c_fhint") || "";
+        } catch {
+          /* без пам'яті — покажемо ще раз після перезапуску */
+        }
+        if (shown !== fh.target) {
+          try {
+            localStorage.setItem("p2c_fhint", fh.target);
+          } catch {
+            /* не критично */
+          }
+          toast(t("Лут-фільтр: час підняти строгість"),
+            t("{why}: {cur} → {target}. PoE2 Companion → Фільтр — одна кнопка.", { why: fh.why, cur: t(STRICT_UA[fh.current] || fh.current), target: t(STRICT_UA[fh.target] || fh.target) }));
+        }
       }
       const ch = r.char || "";
       if (ch && ch !== lastChar) {
