@@ -23,6 +23,10 @@ jobs:
           python3 -m pip install -q pyflakes
           python3 -m pyflakes main.py py_modules/*.py tests/*.py
           python3 -m unittest discover -s tests -v
+      - name: Тести інтерфейсу (vitest)
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
       - run: bash build.sh
       - run: unzip -l PoE2-Companion.zip
       - name: Publish versioned release

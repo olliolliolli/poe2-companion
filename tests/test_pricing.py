@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -115,8 +116,13 @@ class ReviewFixes(unittest.TestCase):
         return {f["id"]: f["value"]["min"] for f in q["query"]["stats"][0]["filters"]}
 
     def test_implicit_and_explicit_same_text(self):
+        # 1.10: імпліцит входить у псевдо-суму (як у ринку й EE2) — 40 × 0.9; раніше було 18 (лише explicit)
         q = self.q(self.head() + "+20% to Cold Resistance (implicit)\n--------\n+20% to Cold Resistance\n+40 to maximum Life\n")
-        self.assertEqual(self.pseudo(q)["pseudo.pseudo_total_elemental_resistance"], 18)
+        self.assertEqual(self.pseudo(q)["pseudo.pseudo_total_elemental_resistance"], 36)
+
+    def test_implicit_alone_makes_no_pseudo_filter(self):
+        q = self.q(self.head() + "+20% to Cold Resistance (implicit)\n--------\n+40 to maximum Life\n")
+        self.assertNotIn("pseudo.pseudo_total_elemental_resistance", self.pseudo(q))
 
     def test_allies_not_counted_and_hybrid(self):
         q = self.q(self.head() + "Allies in your Presence have +15% to all Elemental Resistances\n"
@@ -162,6 +168,98 @@ class ReviewFixes(unittest.TestCase):
     def test_normal_item_quiet(self):
         self.assertTrue(PR.price_item({"rarity": "Normal"}, "Standard").get("quiet"))
         self.assertEqual(PR.fmt_ex(0.01, 0.02, {}), "<0.1 ex")
+
+
+FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+def _fixture(name):
+    with open(os.path.join(FIX, "items", name + ".txt"), encoding="utf-8") as f:
+        return f.read()
+
+
+class RealItems(unittest.TestCase):
+    """Справжні тексти PoE2 1.0 (розширений Ctrl+C) з тестів Kvan7/Exiled-Exchange-2 (MIT, renderer/specs/Parser/items.ts)
+    і зріз справжнього довідника trade2/data/stats (tests/fixtures/trade_stats_subset.json)."""
+
+    def setUp(self):
+        P.set_home(tempfile.mkdtemp())
+        with open(os.path.join(FIX, "trade_stats_subset.json"), encoding="utf-8") as f:
+            stats = json.load(f)
+        p = mock.patch.object(PR, "_req", side_effect=lambda url, *a, **k: stats)   # stats_index розбирає як з мережі
+        p.start()
+        self.addCleanup(p.stop)
+
+    def query(self, name):
+        q, used = PR.build_query(IT.parse_item(_fixture(name)))
+        self.assertIsNotNone(q, name)
+        out = {}
+        for st in q["query"]["stats"]:
+            for f in st["filters"]:
+                out.setdefault(f["id"], []).append(f["value"]["min"])
+        return q, used, out
+
+    def test_ring_implicit_in_pseudo_and_strength_pseudo(self):
+        q, used, f = self.query("ring_implicit")
+        self.assertEqual(f["pseudo.pseudo_total_elemental_resistance"], [35])   # (3×8 імпліцит + 15) × 0.9
+        self.assertEqual(f["pseudo.pseudo_total_strength"], [10])                # +12, а не explicit-фільтр «to Strength»
+        self.assertNotIn("explicit.stat_4080418644", f)
+        self.assertEqual(f["explicit.stat_2144192055"], [128])                   # Evasion +143(124-151): 143 × 0.9
+
+    def test_roll_range_floor(self):
+        _, _, f = self.query("ring_implicit")
+        self.assertEqual(f["explicit.stat_789117908"], [8])                      # Mana Regen 8(8-12): 7.2 → межа ролу 8
+        _, _, f = self.query("bow_three_runes")
+        self.assertEqual(f["explicit.stat_518292764"], [3.11])                   # +3.45(3.11-3.8)% crit: не 4 > значення
+        self.assertEqual(f["explicit.stat_55876295"], [9])                       # Leech 9.6(9-9.9)
+
+    def test_same_stat_summed_desecrated_counted_rune_skipped(self):
+        q, used, f = self.query("body_desecrated_rune")
+        self.assertEqual(len(f["explicit.stat_1062208444"]), 1)                  # 103% і 41% increased Armour — один фільтр
+        self.assertEqual(f["explicit.stat_1062208444"], [140])                   # сума 144, межі 101+39 = 140
+        self.assertEqual(f["explicit.stat_3484657501"], [296])                   # +70 і +256 (desecrated) to Armour
+        self.assertNotIn("54% increased Armour, Evasion and Energy Shield", used)   # руна
+        self.assertEqual(f["pseudo.pseudo_total_strength"], [28])
+
+    def test_bow_runes_and_corrupted(self):
+        q, used, f = self.query("bow_three_runes")
+        self.assertEqual(f["explicit.stat_1509134228"], [135])                   # 151(135-154): руна 38% не додається
+        self.assertNotIn("explicit.stat_3885405204", f)                          # «fire an additional Arrow» — руна
+        self.assertEqual(q["query"]["filters"]["misc_filters"]["filters"]["corrupted"]["option"], "true")
+        self.assertTrue(all("(rune)" not in m for m in used))
+
+    def test_fractured_desecrated_amulet(self):
+        it = IT.parse_item(_fixture("amulet_fractured_desecrated"))
+        self.assertTrue(it.get("fractured"))
+        self.assertNotIn("Fractured Item", it["mods"])
+        _, _, f = self.query("amulet_fractured_desecrated")
+        self.assertEqual(f["pseudo.pseudo_total_elemental_resistance"], [48])   # 37 + 17 (Fire and Chaos)
+        self.assertEqual(f["pseudo.pseudo_total_chaos_resistance"], [15])
+        self.assertEqual(f["explicit.stat_124131830"], [3])                      # +3 to Level of all Spell Skills — точно
+
+    def test_low_tiers_not_required(self):
+        _, used, f = self.query("belt_two_implicits")
+        self.assertIn("+161 to maximum Life", used)
+        self.assertNotIn("+94 to Stun Threshold", used)                          # Tier 6 — не вимагаємо
+        self.assertEqual(f["pseudo.pseudo_total_life"], [144])
+
+    def test_loose_matching_plural_and_an_additional(self):
+        idx = PR.stats_index()
+        self.assertEqual(PR._stat_id(idx, "Loads 2 additional bolts", "weapon.crossbow")[0], "explicit.stat_1967051901")
+        self.assertEqual(PR._stat_id(idx, "Bow Attacks fire an additional Arrow", "weapon.bow")[0], "explicit.stat_3885405204")
+        self.assertEqual(PR._value("Bow Attacks fire an additional Arrow"), 1.0)
+
+    def test_every_real_mod_recognised(self):
+        idx = PR.stats_index()
+        for name in ("ring_implicit", "belt_two_implicits", "body_desecrated_rune", "amulet_fractured_desecrated",
+                     "bow_three_runes", "bow_rare", "bow_fractured", "crossbow_rare"):
+            it = IT.parse_item(_fixture(name))
+            cat = PR.CATEGORY[it["cls"].lower()]
+            for m, k in zip(it["mods"], it["mod_kinds"]):
+                if k in ("rune", "enchant", "implicit") or m.startswith("Grants Skill"):
+                    continue
+                sid, neg = PR._stat_id(idx, m, cat)
+                self.assertTrue(sid, f"{name}: {m}")
 
 
 if __name__ == "__main__":

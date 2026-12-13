@@ -210,15 +210,14 @@ class Plugin:
                     return True
         return False
 
-    def _focused_app(self):
-        """Чия картинка зараз на екрані. _GFX, а не FOCUSED_APP: коли відкрите бокове меню Steam (QAM),
-        фокус вводу в Steam (769), а картинка — гри; меню й так малюється поверх оверлею, ховати його не треба."""
-        out = self._x0(["xprop", "-root", "GAMESCOPE_FOCUSED_APP_GFX", "GAMESCOPE_FOCUSED_APP"])
-        for name in ("GAMESCOPE_FOCUSED_APP_GFX", "GAMESCOPE_FOCUSED_APP"):
-            m = re.search(name + r"\(CARDINAL\)\s*=\s*(\d+)", out)
-            if m:
-                return int(m.group(1))
-        return None
+    @staticmethod
+    def _game_mode():
+        """Сесія gamescope (Game Mode): є її сокет у /run/user/<uid>/ — без запуску xprop. Фокус (чия картинка
+        на екрані) overlay.py стежить сам подіями X; тут лише вирішуємо, чи є сенс його запускати."""
+        try:
+            return any(n.startswith("gamescope-") for n in os.listdir(f"/run/user/{os.getuid()}"))
+        except OSError:
+            return False
 
     def _ovl_stop(self):
         proc, self.ovl = getattr(self, "ovl", None), None
@@ -272,11 +271,10 @@ class Plugin:
                 game = await _run(P.game_running)
                 if not game:
                     self.ovl_hidden = False              # R4 ховає лише до кінця сесії гри
-                    idle = True                          # гри нема — xprop не питаємо, перевіряємо рідше
+                    idle = True                          # гри нема — перевіряємо рідше
                 want = bool(cfg.get("enabled")) and not getattr(self, "ovl_hidden", False) and bool(game)
-                # нема атомів gamescope → не Game Mode, панель не потрібна
-                focus = await _run(self._focused_app) if want else None
-                running = want and focus is not None
+                # нема сесії gamescope → не Game Mode, панель не потрібна
+                running = want and await _run(self._game_mode)
                 proc = getattr(self, "ovl", None)
                 if proc is not None and proc.returncode is not None:
                     self._ovl_died()
@@ -286,7 +284,7 @@ class Plugin:
                 else:
                     if getattr(self, "ovl", None) is None:
                         await self._ovl_start(script)
-                    if tick % 3 == 0:                    # стан гри — раз на 3 с, фокус — щосекунди
+                    if tick % 3 == 0:                    # стан гри — раз на 3 с; секундний тік — для картки L4
                         try:
                             view = P.overlay_view(await _run(self._now_state))
                         except Exception as e:  # noqa: BLE001
@@ -297,13 +295,14 @@ class Plugin:
                     note = getattr(self, "ovl_note", None)
                     if note and note.get("until", 0) < time.time():
                         note = self.ovl_note = None
-                    msg = {"title": title, "lines": lines,
-                           "show": bool(title or lines or note) and focus == int(P.APPID),
+                    # "app": панель видно лише над грою — overlay.py сам стежить за GAMESCOPE_FOCUSED_APP_GFX
+                    msg = {"title": title, "lines": lines, "show": bool(title or lines or note), "app": int(P.APPID),
                            "pos": cfg.get("pos", "left"), "scale": float(cfg.get("scale") or 1.0),
                            "note": {k: v for k, v in note.items() if k != "until"} if note else None}
                     if self.ovl is not None and msg != getattr(self, "ovl_last", None):
                         self.ovl.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
-                        await self.ovl.stdin.drain()
+                        # завислий процес не читає stdin: без тайм-ауту drain() колись повісив би весь цикл
+                        await asyncio.wait_for(self.ovl.stdin.drain(), 3)
                         self.ovl_last = msg
             except Exception as e:  # noqa: BLE001
                 decky.logger.warning(f"панель поверх гри: {e!r}")

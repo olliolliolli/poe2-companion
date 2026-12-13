@@ -1,20 +1,26 @@
 {
   "name": "poe2-companion",
-  "version": "1.9.2",
+  "version": "2.0.0",
   "description": "Decky plugin: Path of Exile 2 loot filters, Build Planner builds, campaign log, prices",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
-    "watch": "rollup -c -w"
+    "watch": "rollup -c -w",
+    "test": "vitest run"
   },
   "license": "BSD-3-Clause",
   "devDependencies": {
     "@decky/rollup": "^1.0.1",
-    "@decky/ui": "^4.7.2",
+    "@decky/ui": "^5.0.4",
     "@types/react": "18.3.3",
+    "@types/react-dom": "^18.3.0",
     "@types/webpack": "^5.28.5",
+    "jsdom": "^31.3.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "rollup": "^4.22.5",
-    "typescript": "^5.6.2"
+    "typescript": "^5.6.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@decky/api": "1.1.3",

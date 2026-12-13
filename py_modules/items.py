@@ -16,6 +16,7 @@ TAGS = re.compile(r"\s*\((implicit|rune|enchant|desecrated|fractured|crafted|aug
 BR = re.compile(r"\[(?:[^\]|]*\|)?([^\]]*)\]")          # [Armour], [Resistances|Fire Resistance]
 ADV_HDR = re.compile(r'^\{\s*(?P<kind>[^"{}]*?Modifier)(?:\s+"(?P<name>[^"]*)")?(?:\s*\(Tier:\s*(?P<tier>\d+)\))?[^}]*\}$')
 RANGE = re.compile(r"(\d+(?:\.\d+)?)\((?:-?\d+(?:\.\d+)?)-(?:-?\d+(?:\.\d+)?)\)")
+RANGE_AB = re.compile(r"\d+(?:\.\d+)?\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")   # межі ролу; буває й 48(50-46)
 
 # Item Class гри → слоти Build Planner
 SLOTS = {
@@ -43,7 +44,9 @@ STOP = {"to", "of", "the", "a", "an", "and", "your", "with", "for", "per", "incr
 
 
 def parse_item(text):
-    """{cls, rarity, name, base, ilvl, req, mods[], corrupted} з тексту Ctrl+C."""
+    """{cls, rarity, name, base, ilvl, req, mods[], corrupted} з тексту Ctrl+C.
+    Паралельно до mods: mod_kinds[] (implicit, rune, desecrated…), ranges[] (межі ролів [(lo, hi)] або None);
+    tiers{мод: тир} — з розширеного тексту PoE2 1.0."""
     blocks = [b.strip("\n") for b in text.replace("\r\n", "\n").split(SEP)]
     head = [ln.strip() for ln in blocks[0].split("\n") if ln.strip()]
     it = {"cls": "", "rarity": "", "name": "", "base": "", "ilvl": 0, "req": 0, "mods": [], "corrupted": False}
@@ -79,6 +82,9 @@ def parse_item(text):
         if lines == ["Corrupted"]:
             it["corrupted"] = True
             continue
+        if lines == ["Fractured Item"]:
+            it["fractured"] = True
+            continue
         if re.match(r"^Unidentified\b", lines[0]):
             it["unidentified"] = True
             continue
@@ -95,6 +101,7 @@ def parse_item(text):
             if ln.startswith("{"):
                 tier, hkind = None, None
                 continue
+            rng = [(min(float(a), float(b)), max(float(a), float(b))) for a, b in RANGE_AB.findall(ln)]
             ln = BR.sub(r"\1", RANGE.sub(r"\1", ln).replace(" — Unscalable Value", ""))
             tag = TAGS.search(ln)
             clean = TAGS.sub("", ln)
@@ -107,6 +114,7 @@ def parse_item(text):
             if len(ln) < 120 and not ln.startswith("Place into") and not ln.startswith("Right click"):
                 it["mods"].append(clean)
                 it.setdefault("mod_kinds", []).append(tag.group(1).lower() if tag else (hkind or ""))
+                it.setdefault("ranges", []).append(rng or None)     # межі ролів з розширеного тексту (для мінімумів)
     return it
 
 
