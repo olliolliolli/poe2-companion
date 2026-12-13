@@ -44,6 +44,7 @@ type MapSum = { maps: number; avg_s: number | null; per_hour: number | null; dea
 type FilterHint = { target: string; current: string; style: string; why: string };
 type Client = {
   filter_hint?: FilterHint | null;
+  overlay_on?: boolean;
   found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; tracker?: Tracker | null;
   guide?: Guide | null; maps?: MapSum | null; level_guess?: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
@@ -290,6 +291,7 @@ function PickModal({ title, options, value, onPick, closeModal }: { title: strin
         {options.map((o) => (
           <FButton
             key={o.data}
+            preferredFocus={o.data === value}
             style={{ ...btn, ...(o.data === value ? primary : {}), textAlign: "left", display: "flex", justifyContent: "space-between" }}
             onClick={() => {
               onPick(o.data);
@@ -492,9 +494,10 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
       reload();
     });
   const name = f.name || chosen;
-  const [hint, setHint] = useState<FilterHint | null>(nowCache?.filter_hint ?? null);
+  const okHint = (h?: FilterHint | null) => (h && !hintSkipped().includes(h.target) ? h : null);
+  const [hint, setHint] = useState<FilterHint | null>(okHint(nowCache?.filter_hint));
   useEffect(() => {
-    clientState().then((r) => r.ok && setHint(r.filter_hint ?? null)).catch(() => undefined);
+    clientState().then((r) => r.ok && setHint(okHint(r.filter_hint))).catch(() => undefined);
   }, [f.strictness]);
   return (
     <>
@@ -512,6 +515,13 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
         <PanelSectionRow>
           <FButton style={{ ...btn, ...primary }} onClick={() => install(hint.target, hint.style)}>
             {busy ? t("Завантажую…") : t("Встановити {target}", { target: t(STRICT_UA[hint.target] || hint.target) })}
+          </FButton>
+        </PanelSectionRow>
+      )}
+      {hint && (
+        <PanelSectionRow>
+          <FButton style={btn} onClick={() => { skipHint(hint.target); setHint(null); }}>
+            {t("Не зараз")}
           </FButton>
         </PanelSectionRow>
       )}
@@ -572,7 +582,7 @@ function FilterTab({ st, reload }: { st: Status; reload: () => void }) {
       )}
       <PanelSectionRow>
         <div style={{ ...muted, marginTop: 6 }}>
-          {t("Строгість: старт ліги 0–1, мапи 2–3, далі 4+.")}{!st.docs && t(" Спершу запусти PoE2.")}
+          {t("Строгість: кампанія 0–1, кінець кампанії 2, мапи 3, 80+ — 4.")}{!st.docs && t(" Спершу запусти PoE2.")}
         </div>
       </PanelSectionRow>
       <UpdateButton />
@@ -962,7 +972,24 @@ function xpHint(char?: number | null, area?: number | null, town?: boolean) {
 
 let nowCache: Client | null = null;
 
-type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; perf: boolean; r4: boolean };
+/** Строгості, від яких відмовились кнопкою «Не зараз» у картці рекомендації. */
+function hintSkipped(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem("p2c_fhint_skip") || "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+function skipHint(target: string) {
+  try {
+    localStorage.setItem("p2c_fhint_skip", JSON.stringify([...hintSkipped().filter((x) => x !== target), target].slice(-10)));
+  } catch {
+    /* без пам'яті — лише до перезапуску */
+  }
+}
+
+type OvlSt = { enabled: boolean; pos: string; scale: number; running: boolean; perf: boolean; r4: boolean; hidden?: boolean };
 const overlaySettings = callable<[], Res<OvlSt>>("overlay_settings");
 const setOverlay = callable<[string, unknown], Res<OvlSt>>("set_overlay");
 const SCALES: [number, string][] = [[0.85, "дрібна"], [1, "звичайна"], [1.2, "велика"]];
@@ -1020,9 +1047,14 @@ function OverlayCard() {
       </PanelSectionRow>
       <PanelSectionRow>
         <div style={{ ...muted, marginBottom: 2 }}>
-          {t("R4 вмикає й вимикає оверлей у грі. Що було на R4 раніше (зараз — кнопка A), плагін збереже й поверне кнопкою «Прибрати прив'язку R4».")}
+          {t("R4 ховає й повертає оверлей до кінця поточної гри; тумблер вище — постійне налаштування. Що було на R4 раніше (зараз — кнопка A), плагін збереже й поверне кнопкою «Прибрати прив'язку R4».")}
         </div>
       </PanelSectionRow>
+      {o.enabled && o.hidden && (
+        <PanelSectionRow>
+          <div style={{ ...muted, color: GOLD }}>{t("Оверлей сховано кнопкою R4 — з'явиться після R4 або в наступній грі.")}</div>
+        </PanelSectionRow>
+      )}
       {o.enabled && o.perf && (
         <PanelSectionRow>
           <div style={{ ...muted, color: GOLD }}>{t("Лічильник FPS Steam увімкнений — панель показує його разом із собою.")}</div>
@@ -1237,7 +1269,8 @@ function PricesTab() {
   useEffect(() => {
     if (!pricesCache || Date.now() / 1000 - (pricesCache.t ?? 0) > 3600) load();
   }, []);
-  const div = p?.rates?.divine ? Math.round(1 / p.rates.divine) : null;
+  const inDiv = /divine/i.test(p?.primary || "");
+  const div = inDiv ? (p?.rates?.exalted ? Math.round(p.rates.exalted) : null) : p?.rates?.divine ? Math.round(1 / p.rates.divine) : null;
   return (
     <>
       <PanelSectionRow>
@@ -1300,7 +1333,7 @@ const verdictOf = (r: ItemRes) => {
   return v ? t(v) : r.verdict;
 };
 type PriceRes = { ok: boolean; title?: string; text: string; detail?: string; url?: string; total?: number; source?: string; wait?: number };
-type ItemSt = { enabled?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
+type ItemSt = { league?: string; enabled?: boolean; l4?: boolean; last?: ItemRes | null; last_price?: PriceRes | null; price?: boolean; watching?: boolean; seen_items?: number };
 const setPriceCheck = callable<[boolean], Res<{ price: boolean }>>("set_price_check");
 const itemSettings = callable<[], Res<ItemSt>>("item_settings");
 const setItemCompare = callable<[boolean], Res<{ enabled: boolean }>>("set_item_compare");
@@ -1534,7 +1567,10 @@ function ItemsTab() {
         </FButton>
       </PanelSectionRow>
       <PanelSectionRow>
-        <div style={{ ...muted, marginBottom: 2 }}>{t("Ціни — для ліги «{l}» (софткор); для HC і SSF поки не рахуються окремо.", { l: "Conquerors of Wraeclast" })}</div>
+        <div style={{ ...muted, marginBottom: 2 }}>{t("Перед видаленням плагіна натисни «Прибрати прив'язку» для L4 і R4 — сам Steam їх не поверне.")}</div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div style={{ ...muted, marginBottom: 2 }}>{t("Ціни — для ліги «{l}» (софткор); для HC і SSF поки не рахуються окремо.", { l: st?.league || "—" })}</div>
       </PanelSectionRow>
       <PanelSectionRow>
         <PToggle label={t("Оцінка на L4")} checked={!!st?.enabled} onChange={(v) => run(async () => { await setItemCompare(v); })} />
@@ -1736,7 +1772,7 @@ function stageWatch() {
         return;
       }
       const fh = r.filter_hint;
-      if (fh) {
+      if (fh && !hintSkipped().includes(fh.target)) {
         let shown = "";
         try {
           shown = localStorage.getItem("p2c_fhint") || "";
@@ -1775,14 +1811,15 @@ function stageWatch() {
           /* без збереження — лише до перезапуску */
         }
         const g = r.guide;
-        toast(t("Акт {a} · {z}", { a: g.act, z }), [...g.tips.slice(0, 2), ...(g.rewards.length ? [t("Нагорода: {r}", { r: g.rewards.join(", ") })] : [])].join(" · "));
+        if (!r.overlay_on)                      // оверлей і так показує зону з порадами — тост дублював би його
+          toast(t("Акт {a} · {z}", { a: g.act, z }), [...g.tips.slice(0, 2), ...(g.rewards.length ? [t("Нагорода: {r}", { r: g.rewards.join(", ") })] : [])].join(" · "));
       }
       // новий гем за білдом саме на цьому рівні
       const lv = r.level ?? 0;
       const nowArr = r.tracker && !r.tracker.approx ? r.tracker.now : [];
       if (lv && lastLevel && lv > lastLevel && lastNow.size && !r.level_guess) {
         const fresh = nowArr.filter((g) => !lastNow.has(g.name));
-        if (fresh.length)
+        if (fresh.length && !r.overlay_on)      // геми під рівень — теж на панелі оверлею
           toast(t("Рівень {l}: візьми {g}", { l: lv, g: fresh.map((g) => g.name).join(", ") }),
             fresh.map((g) => (g.supports.length ? `${g.name} + ${g.supports.join(", ")}` : g.name)).join(" · "));
       }
