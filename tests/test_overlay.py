@@ -44,14 +44,15 @@ class OverlayView(unittest.TestCase):
         self.assertEqual(title, "Somewhere · рівень зони 33")
 
 
-def _overlay_func(name):
-    """Функція з overlay.py без запуску GTK (модуль одразу створює вікно)."""
+def _overlay_func(name, **env):
+    """Функція з overlay.py без запуску GTK (модуль одразу створює вікно); env — глобальні змінні для неї."""
     import ast
     import json
+    import re
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "py_modules", "overlay.py"),
                encoding="utf-8").read()
     node = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == name)
-    ns = {"json": json}
+    ns = {"json": json, "re": re, **env}
     exec(compile(ast.Module(body=[node], type_ignores=[]), "overlay.py", "exec"), ns)
     return ns[name]
 
@@ -64,6 +65,39 @@ class OverlayStdin(unittest.TestCase):
         self.assertEqual(rest, b'{"c"')
         msgs, rest = split(rest + b':3}\nnot json\n')
         self.assertEqual((msgs, rest), ([{"c": 3}], b""))
+
+
+class OverlayFocus(unittest.TestCase):
+    """Фокус і дисплей overlay.py (1.10): панель видно лише над грою, дисплей — головний Xwayland gamescope."""
+
+    def test_display_candidates(self):
+        cand = _overlay_func("display_candidates")
+        self.assertEqual(cand(":0", ["X1", "X10", "X0", "X2", "junk", "X"]), [":0", ":1", ":2", ":10"])
+        self.assertEqual(cand(":1", ["X0", "X1"]), [":1", ":0"])
+        self.assertEqual(cand("", []), [])
+
+    def test_focus_prefers_gfx(self):
+        focus_of = _overlay_func("focus_of")
+        self.assertEqual(focus_of(2694490, 769), 2694490)       # QAM: ввід у Steam, картинка — гри
+        self.assertEqual(focus_of(None, 769), 769)               # старий gamescope без _GFX
+        self.assertIsNone(focus_of(None, None))
+
+    def test_panel_only_over_the_game(self):
+        st = {"title": "Акт 1", "lines": [], "show": True, "note": None, "app": 2694490}
+        focus = {"app": 2694490}
+        panel_on = _overlay_func("_panel_on", state=st, focus=focus)
+        self.assertTrue(panel_on())
+        focus["app"] = 769                                       # бібліотека Steam
+        self.assertFalse(panel_on())
+        focus["app"] = None                                      # атомів нема — не показуємо
+        self.assertFalse(panel_on())
+        st["app"] = None                                         # старий бекенд без "app" — як раніше
+        self.assertTrue(panel_on())
+        st.update(app=2694490, title="")
+        focus["app"] = 2694490
+        self.assertFalse(panel_on())                             # нема що показати
+        st["note"] = {"title": "ціна"}
+        self.assertTrue(panel_on())
 
 
 class GearAndTrade(unittest.TestCase):

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""PoE2 Companion · панель поверх гри (окремий процес, gamescope external overlay на DISPLAY=:0).
+"""PoE2 Companion · панель поверх гри (окремий процес, gamescope external overlay на головному Xwayland, зазвичай :0).
 
 Не торкається процесу гри: gamescope лише накладає наше прозоре вікно під час композиції
 (так само працює вбудований оверлей продуктивності Steam — mangoapp). Фокус не бере, дотики проходять наскрізь.
@@ -10,17 +10,119 @@ gamescope 3.16 малює ОДИН external overlay — той, у кого на
 (OPAQUE + raise). Лічильник вимкнений (mangoapp сховав вікно) або копія не вдалася — поступаємося (YIELD),
 тож FPS Steam не зникає ніколи. Панелі нема (show=False, бібліотека Steam) — opacity 0, mangoapp показує себе сам.
 
-stdin: по рядку JSON {"title": str, "lines": [str], "show": bool, "pos": "left"|"right", "scale": float}
+stdin: по рядку JSON {"title": str, "lines": [str], "show": bool, "pos": "left"|"right", "scale": float,
+"note": dict|None, "app": int}. Кожне повідомлення — повний знімок стану. Панель видно, лише коли на екрані гра "app":
+фокус (GAMESCOPE_FOCUSED_APP_GFX) процес бачить сам — підписка на PropertyNotify кореня, без опитування й без xprop.
+Виходить на EOF stdin: ядро закриває канал, хоч би як помер бекенд (навіть SIGKILL), — надійніше за перевірку PID.
+
+Атоми X — через ctypes libX11 на окремих з'єднаннях. Ідея (головний Xwayland за GAMESCOPE_XWAYLAND_SERVER_ID = 0,
+GAMESCOPE_FOCUSED_APP через Xlib замість xprop) — з silverfoxy/decktation (MIT, backend/src/recording_overlay.py і
+recording_overlay_manager.py); код написано заново. Помилки X на цих з'єднаннях (BadWindow, коли mangoapp
+перезапустили) обробник GDK ігнорує як «display not opened by GDK» (перевірено на пристрої 13.12).
 """
+import ctypes
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import warnings
 
-import gi
+# ---------------- Xlib через ctypes
+
+X = ctypes.CDLL("libX11.so.6")
+VP, UL, L, I, CP = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long, ctypes.c_int, ctypes.c_char_p
+X.XOpenDisplay.restype, X.XOpenDisplay.argtypes = VP, [CP]
+X.XCloseDisplay.argtypes = [VP]
+X.XDefaultRootWindow.restype, X.XDefaultRootWindow.argtypes = UL, [VP]
+X.XInternAtom.restype, X.XInternAtom.argtypes = UL, [VP, CP, I]
+X.XGetWindowProperty.restype = I
+X.XGetWindowProperty.argtypes = [VP, UL, UL, L, L, I, UL, ctypes.POINTER(UL), ctypes.POINTER(I),
+                                 ctypes.POINTER(UL), ctypes.POINTER(UL), ctypes.POINTER(VP)]
+X.XChangeProperty.argtypes = [VP, UL, UL, UL, I, I, VP, I]
+X.XSelectInput.argtypes = [VP, UL, L]
+X.XQueryTree.restype = I
+X.XQueryTree.argtypes = [VP, UL, ctypes.POINTER(UL), ctypes.POINTER(UL), ctypes.POINTER(VP),
+                         ctypes.POINTER(ctypes.c_uint)]
+X.XFetchName.restype, X.XFetchName.argtypes = I, [VP, UL, ctypes.POINTER(VP)]
+X.XPending.restype, X.XPending.argtypes = I, [VP]
+X.XNextEvent.argtypes = [VP, VP]
+X.XConnectionNumber.restype, X.XConnectionNumber.argtypes = I, [VP]
+X.XSync.argtypes = [VP, I]
+X.XFlush.argtypes = [VP]
+X.XFree.argtypes = [VP]
+
+XA_CARDINAL = 6
+PROPERTY_NOTIFY = 28
+PROPERTY_CHANGE_MASK = 1 << 22
+
+
+class XPropertyEvent(ctypes.Structure):
+    _fields_ = [("type", I), ("serial", UL), ("send_event", I), ("display", VP), ("window", UL), ("atom", UL),
+                ("time", UL), ("state", I)]
+
+
+class XEvent(ctypes.Union):
+    _fields_ = [("type", I), ("xproperty", XPropertyEvent), ("pad", L * 24)]
+
+
+def _atom(dpy, name, create=False):
+    return X.XInternAtom(dpy, name, 0 if create else 1)
+
+
+def _card(dpy, win, atom):
+    """Перше число CARDINAL/32 властивості; None — властивості чи атома нема; False — помилка X (вікна вже нема)."""
+    if not atom:
+        return None
+    at, af, n, after, data = UL(), I(), UL(), UL(), VP()
+    ok = X.XGetWindowProperty(dpy, win, atom, 0, 1, 0, XA_CARDINAL, ctypes.byref(at), ctypes.byref(af),
+                              ctypes.byref(n), ctypes.byref(after), ctypes.byref(data))
+    try:
+        if ok == 0 and af.value == 32 and n.value >= 1 and data.value:
+            return ctypes.cast(data, ctypes.POINTER(UL))[0] & 0xFFFFFFFF   # формат 32 у Xlib — native long
+        return None if ok == 0 else False
+    finally:
+        if data.value:
+            X.XFree(data)
+
+
+def display_candidates(hint, sockets):
+    """Порядок перевірки дисплеїв: підказка з DISPLAY, далі сокети /tmp/.X11-unix/X<N> за номером."""
+    out = [hint] if hint else []
+    out += [":" + n[1:] for n in sorted(sockets, key=lambda n: (len(n), n)) if re.fullmatch(r"X\d+", n)]
+    return list(dict.fromkeys(out))
+
+
+def _find_display():
+    """Головний Xwayland gamescope (GAMESCOPE_XWAYLAND_SERVER_ID = 0): там Steam, атоми GAMESCOPE_FOCUSED_* і
+    external overlay; гра — на іншому (:1). До ініціалізації GTK читаємо лише корінь, тож помилок X тут не буває."""
+    try:
+        socks = os.listdir("/tmp/.X11-unix")
+    except OSError:
+        socks = []
+    for name in display_candidates(os.environ.get("DISPLAY") or ":0", socks):
+        d = X.XOpenDisplay(name.encode())
+        if not d:
+            continue
+        if _card(d, X.XDefaultRootWindow(d), _atom(d, b"GAMESCOPE_XWAYLAND_SERVER_ID")) == 0:
+            return name, d
+        X.XCloseDisplay(d)
+    return None, None
+
+
+DISPLAY, XEV = _find_display()             # XEV — лише події кореня й фокус; решта запитів — на XW
+if not DISPLAY:
+    print("overlay: no gamescope Xwayland (GAMESCOPE_XWAYLAND_SERVER_ID = 0)", file=sys.stderr, flush=True)
+    sys.exit(3)
+os.environ["DISPLAY"] = DISPLAY             # GTK відкриє той самий дисплей
+XW = X.XOpenDisplay(DISPLAY.encode())
+ROOT = X.XDefaultRootWindow(XEV)
+A_GFX = _atom(XEV, b"GAMESCOPE_FOCUSED_APP_GFX")
+A_APP = _atom(XEV, b"GAMESCOPE_FOCUSED_APP")
+A_EXT = _atom(XW, b"GAMESCOPE_EXTERNAL_OVERLAY", create=True)
+A_OPACITY = _atom(XW, b"_NET_WM_WINDOW_OPACITY", create=True)
+
+import gi  # noqa: E402
 warnings.simplefilter("ignore", DeprecationWarning)   # Gdk.Screen.get_width — у GTK3 ще працює
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -36,15 +138,18 @@ RESCAN_S = 5.0
 GOLD = (0.83, 0.68, 0.38)
 RED = (0.88, 0.21, 0.17)
 BONE = (0.91, 0.86, 0.77)
-state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0, "note": None}
+state = {"title": "", "lines": [], "show": False, "pos": "left", "scale": 1.0, "note": None, "app": None}
+focus = {"app": None}       # чия картинка зараз на екрані (appid) — з атомів кореня
 # xid вікна mangoapp; pb — копія лічильника; box — його межі (x0, y0, x1, y1) на екрані
 mirror = {"xid": 0, "find_at": 0.0, "scan_at": 0.0, "raised_at": 0.0, "pb": None, "box": None}
 shown = {"opacity": 0}
 
 
-def xprop(xid, name, val):
-    subprocess.run(["xprop", "-id", str(xid), "-f", name, "32c", "-set", name, str(val)], check=False,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def set_card(xid, atom, val):
+    """CARDINAL/32 на вікні (замість xprop -set). XSync — щоб сервер обробив раніше за наступний запит GDK (map, raise)."""
+    v = UL(val)
+    X.XChangeProperty(XW, xid, atom, XA_CARDINAL, 32, 0, ctypes.byref(v), 1)
+    X.XSync(XW, 0)
 
 
 win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
@@ -58,8 +163,8 @@ if vis:
     win.set_visual(vis)
 win.realize()                                    # X-вікно є, але ще не замаплене
 xid = GdkX11.X11Window.get_xid(win.get_window())
-xprop(xid, "GAMESCOPE_EXTERNAL_OVERLAY", 1)      # до показу — інакше gamescope на мить вважає його звичайним
-xprop(xid, "_NET_WM_WINDOW_OPACITY", 0)          # спершу прихована
+set_card(xid, A_EXT, 1)                          # до показу — інакше gamescope на мить вважає його звичайним
+set_card(xid, A_OPACITY, 0)                      # спершу прихована
 win.input_shape_combine_region(cairo.Region())   # кліки й дотики — наскрізь
 scr = win.get_screen()
 dpy = GdkX11.X11Display.get_default()
@@ -78,30 +183,35 @@ _fit()
 # ---------------- копія лічильника FPS Steam (mangoapp)
 
 def _find_mango():
-    try:
-        out = subprocess.run(["xwininfo", "-root", "-children"], capture_output=True, text=True, timeout=2).stdout
-    except Exception:  # noqa: BLE001
+    """xid вікна mangoapp серед дітей кореня (замість xwininfo -root -children) або 0."""
+    root_r, parent, kids, n = UL(), UL(), VP(), ctypes.c_uint()
+    if not X.XQueryTree(XW, ROOT, ctypes.byref(root_r), ctypes.byref(parent), ctypes.byref(kids), ctypes.byref(n)):
         return 0
-    for ln in out.splitlines():
-        if '"mangoapp overlay window"' in ln:
-            m = re.match(r"\s*(0x[0-9a-fA-F]+)", ln)
-            if m:
-                return int(m.group(1), 16)
-    return 0
+    found = 0
+    try:
+        arr = ctypes.cast(kids, ctypes.POINTER(UL))
+        for i in range(n.value):
+            name = VP()
+            if X.XFetchName(XW, arr[i], ctypes.byref(name)) and name.value:   # вікно могло зникнути — тоді 0
+                title = ctypes.string_at(name.value)
+                X.XFree(name)
+                if title == b"mangoapp overlay window":
+                    found = arr[i]
+                    break
+    finally:
+        if kids.value:
+            X.XFree(kids)
+    return found
 
 
 def _mango_shown():
     """Лічильник увімкнений? mangoapp сам ставить собі GAMESCOPE_EXTERNAL_OVERLAY=0 і ховає вікно на рівні 0,
     але вміст вікна лишається старим кадром (перевірено) — тож дивимось на атом, а не на пікселі."""
-    try:
-        r = subprocess.run(["xprop", "-id", str(mirror["xid"]), "GAMESCOPE_EXTERNAL_OVERLAY"],
-                           capture_output=True, text=True, timeout=2)
-    except Exception:  # noqa: BLE001
-        return False
-    if r.returncode != 0:                         # BadWindow — mangoapp перезапустили, шукаємо нове вікно
+    v = _card(XW, mirror["xid"], A_EXT)
+    if v is False:                                # BadWindow — mangoapp перезапустили, шукаємо нове вікно
         mirror["xid"] = 0
         return False
-    return r.stdout.rstrip().endswith("= 1")
+    return v == 1
 
 
 def _grab(x, y, w, h):
@@ -359,14 +469,48 @@ win.connect("draw", draw)
 
 
 def _panel_on():
-    return bool(state["show"] and (state["title"] or state["lines"] or state.get("note")))
+    """Є що показати й на екрані саме гра. Без "app" (старий бекенд) — як раніше, лише за "show"."""
+    app = state.get("app")
+    return bool(state["show"] and (state["title"] or state["lines"] or state.get("note"))
+                and (not app or focus["app"] == app))
+
+
+def focus_of(gfx, app):
+    """Чия картинка на екрані: _GFX, а не FOCUSED_APP — під QAM фокус вводу в Steam (769), а картинка гри,
+    і меню Steam і так малюється поверх оверлею. Нема _GFX (старий gamescope) — FOCUSED_APP."""
+    return gfx if gfx is not None else app
+
+
+def _read_focus():
+    gfx, app = _card(XEV, ROOT, A_GFX), _card(XEV, ROOT, A_APP)
+    return focus_of(gfx if gfx is not False else None, app if app is not False else None)
+
+
+def on_x(_fd, cond):
+    """Події кореня: змінився GAMESCOPE_FOCUSED_APP(_GFX) → перечитати й, якщо треба, сховати/показати панель."""
+    if cond & (GLib.IO_HUP | GLib.IO_ERR):
+        Gtk.main_quit()                           # gamescope закрився — бекенд перезапустить нас пізніше
+        return False
+    ev = XEvent()
+    while True:
+        hit = False
+        while X.XPending(XEV):
+            X.XNextEvent(XEV, ctypes.byref(ev))
+            if ev.type == PROPERTY_NOTIFY and ev.xproperty.atom in (A_GFX, A_APP):
+                hit = True
+        if not hit:
+            return True
+        v = _read_focus()                         # відповідь може принести нові події в чергу Xlib — тому цикл
+        if v != focus["app"]:
+            _refresh(lambda: focus.update(app=v))
+            win.queue_draw()
 
 
 def _sync_opacity():
     want = (OPAQUE if mirror["pb"] is not None else YIELD) if _panel_on() else 0
     now = time.monotonic()
     if want != shown["opacity"]:
-        xprop(xid, "_NET_WM_WINDOW_OPACITY", want)    # 0 — gamescope шар не малює і не вибирає
+        set_card(xid, A_OPACITY, want)                # 0 — gamescope шар не малює і не вибирає
         shown["opacity"] = want
         if want == OPAQUE:
             win.get_window().raise_()                 # нічия з mangoapp (обидва OPAQUE) → виграє верхнє вікно
@@ -395,8 +539,14 @@ def split_lines(data):
 
 
 def apply(msg):
+    _refresh(lambda: state.update({k: v for k, v in msg.items()
+                                   if k in ("title", "lines", "show", "pos", "scale", "note", "app")}))
+
+
+def _refresh(change):
+    """Застосувати зміну стану чи фокуса; якщо панель з'явилась або зникла — підхопити лічильник / сховатись."""
     was = _panel_on()
-    state.update({k: v for k, v in msg.items() if k in ("title", "lines", "show", "pos", "scale", "note")})
+    change()
     if _panel_on() == was:
         return
     if was:                                           # сховали панель — копію скидаємо й ховаємось одразу
@@ -420,8 +570,12 @@ def on_stdin(src, cond):
     return True
 
 
+X.XSelectInput(XEV, ROOT, PROPERTY_CHANGE_MASK)  # фокус — подіями (у грі корінь :0 майже не змінюється: 0 подій за 15 с)
+focus["app"] = _read_focus()
+GLib.io_add_watch(X.XConnectionNumber(XEV), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_x)
+GLib.idle_add(lambda: on_x(None, GLib.IO_IN) and False)   # події, які Xlib уже встиг прочитати в чергу
 GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, on_stdin)
 GLib.timeout_add(MIRROR_MS, _mirror_tick)
 win.show_all()
-print(json.dumps({"ready": True, "xid": xid}), flush=True)
+print(json.dumps({"ready": True, "xid": xid, "display": DISPLAY, "focus": focus["app"]}), flush=True)
 Gtk.main()
