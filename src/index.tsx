@@ -15,7 +15,7 @@ import { FButton } from "./fbutton";
 import { LANG, t } from "./i18n";
 import bannerUrl from "../assets/banner.jpg";
 import iconUrl from "../assets/icon.jpg";
-import titleUrl from "../assets/title.png";
+import plateUrl from "../assets/plate.jpg";
 import { useGamepadScroll } from "./scroll";
 
 // ------------------------------------------------------------------ типи й виклики бекенда
@@ -161,23 +161,27 @@ const openWeb = (url: string) => {
 
 // ------------------------------------------------------------------ логотип і банер (малюнки користувача, assets/)
 
-/** Кнопка плагіна в списку Decky: широке лого на всю кнопку. Назву, яку Decky ставить поруч, ховаємо — вона є на лого.
- *  Чіпаємо лише рядок усередині кнопки (button > div > [іконка, назва]), щоб не зачепити інші місця, де Decky показує іконку. */
+/** Кнопка плагіна в списку Decky: плашка на всю кнопку, темний камінь + багряна рамка, золотий фокус.
+ *  Лише CSS, обмежений нашою кнопкою (:has(img.p2c-logo)) — інлайн-стиль перекрив би фокус Steam (.gpfocus), а клас кнопці
+ *  Steam перемальовує. Назву Decky ховаємо (div без style), значок оновлення (NotificationBadge — div зі style) лишається.
+ *  overflow на кнопці не чіпати: значок виступає за край. */
+const P2C_BTN = `
+button.DialogButton:has(> div > img.p2c-logo){padding:3px!important;border-radius:3px!important;
+  background:linear-gradient(180deg,#2b1411,#160b0a)!important;
+  box-shadow:inset 0 0 0 1px #5a1d18,0 0 6px rgba(120,16,12,.35)!important}
+button.DialogButton.gpfocus:has(> div > img.p2c-logo),
+button.DialogButton:active:has(> div > img.p2c-logo){
+  background:linear-gradient(180deg,#e0362c,#6a0e0b)!important;
+  box-shadow:0 0 0 2px #d4ad62,0 0 12px 3px rgba(224,54,44,.65)!important}
+button.DialogButton:has(> div > img.p2c-logo)>div{justify-content:center!important}
+button.DialogButton:has(> div > img.p2c-logo)>div>div:not([style]){display:none!important}
+img.p2c-logo{display:block;width:100%;height:48px;object-fit:cover;border-radius:2px}`;
+
 const LogoP = () => (
-  <img
-    src={titleUrl}
-    alt="PoE2 Companion"
-    ref={(el) => {
-      const row = el?.parentElement;
-      if (!el || !row || row.parentElement?.tagName !== "BUTTON") return;
-      // лише назву: значок оновлення Decky (NotificationBadge) у цьому ж рядку має лишитися видимим
-      for (const c of Array.from(row.children))
-        if (c !== el && c.textContent?.trim() === "PoE2 Companion") (c as HTMLElement).style.display = "none";
-      row.style.justifyContent = "center";
-      (row.parentElement as HTMLElement).style.padding = "4px 8px";
-    }}
-    style={{ width: "100%", maxWidth: 200, height: "auto", display: "block" }}
-  />
+  <>
+    <style>{P2C_BTN}</style>
+    <img className="p2c-logo" src={plateUrl} alt="PoE2 Companion" draggable={false} />
+  </>
 );
 
 /** Заголовок усередині плагіна: квадратна іконка + назва в один рядок. */
