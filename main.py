@@ -109,6 +109,13 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    async def delete_download(self, path):
+        try:
+            await _run(P.delete_download, path)
+            return _ok()
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
     async def delete_build(self, file):
         try:
             await _run(P.delete_build, file)

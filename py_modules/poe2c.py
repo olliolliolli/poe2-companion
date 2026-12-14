@@ -734,6 +734,19 @@ def _dl_dir():
     return os.path.realpath(os.path.join(HOME, "Downloads"))
 
 
+def delete_download(path):
+    """Видалити файл зі списку «Нове в Downloads». Лише .build/.zip/.filter у ~/Downloads (або на рівень глибше,
+    як шукає downloads()) — нічого іншого на пристрої цим не стерти."""
+    d = _dl_dir()
+    p = os.path.realpath(str(path or ""))
+    rel = os.path.relpath(p, d)
+    if rel.startswith("..") or os.path.isabs(rel) or rel.count(os.sep) > 1:
+        raise RuntimeError(_t("файл не в Downloads"))
+    if os.path.splitext(p)[1].lower() not in (".build", ".zip", ".filter") or not os.path.isfile(p):
+        raise RuntimeError(_t("файл не знайдено в Downloads"))
+    os.remove(p)
+
+
 def _in_downloads(path):
     d, p = _dl_dir(), os.path.realpath(path)
     if not p.startswith(d + os.sep) or not os.path.isfile(p):

@@ -19,7 +19,7 @@ import plateUrl from "../assets/plate.jpg";
 import { bindL4, bindR4, unbindL4, unbindR4 } from "./bindings";
 import { useGamepadScroll } from "./scroll";
 import {
-  activateFilter, cache, clientState, deleteBuild, err, getDownloads, getPrices, getStatus, importBuild, importBundle,
+  activateFilter, cache, clientState, deleteBuild, deleteDownload, err, getDownloads, getPrices, getStatus, importBuild, importBundle,
   itemSettings, markChecked, overlaySettings,
   readBuild, refreshLatest, setItemCompare, setOverlay, setPriceCheck, toast,
 } from "./backend";
@@ -209,7 +209,44 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
 
 const openClasses = new Set<string>();      // поза компонентом: Decky перемонтовує вміст меню
 
-function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: string) => void }) {
+/** ✕ з підтвердженням: перше натискання — «Видалити?» (3 с), друге — видаляє. Випадкове натискання геймпадом нічого не стирає. */
+function XButton({ onConfirm, label }: { onConfirm: () => void; label: string }) {
+  const [armed, setArmed] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <FButton
+      style={{ ...dark, flex: "0 0 auto", width: armed ? "auto" : 40, minWidth: 40, padding: armed ? "6px 10px" : "6px 0",
+               marginTop: 6, color: armed ? "#fff" : RED_HI, fontWeight: 700, ...(armed ? primary : {}) }}
+      onClick={() => {
+        if (!armed) {
+          setArmed(true);
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => setArmed(false), 3000);
+          return;
+        }
+        window.clearTimeout(timer.current);
+        setArmed(false);
+        onConfirm();
+      }}
+      aria-label={label}
+    >
+      {armed ? t("Видалити?") : "✕"}
+    </FButton>
+  );
+}
+
+/** Рядок списку: основна кнопка + ✕ праворуч (навігація геймпадом ліворуч/праворуч). */
+function RowWithX({ children, onDelete, label, indent = 12 }: { children: any; onDelete: () => void; label: string; indent?: number }) {
+  return (
+    <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "stretch", gap: 6, paddingLeft: indent, width: "100%" }}>
+      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
+      <XButton onConfirm={onDelete} label={label} />
+    </Focusable>
+  );
+}
+
+function BuildsByClass({ builds, open, del }: { builds: BuildSum[]; open: (file: string) => void; del: (file: string, name: string) => void }) {
   const [, force] = useState(0);
   const classes = new Map<string, BuildSum[]>();
   for (const b of builds) {
@@ -243,12 +280,12 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
               groups.map((g) =>
                 g.items.length === 1 ? (
                   <PanelSectionRow key={g.items[0].file}>
-                    <div style={{ paddingLeft: 12 }}>
+                    <RowWithX onDelete={() => del(g.items[0].file, g.items[0].name)} label={t("Видалити білд")}>
                       <FButton style={{ ...btn, textAlign: "left" }} onClick={() => open(g.items[0].file)}>
                         <div style={{ fontWeight: 600 }}>{g.items[0].name}</div>
                         {g.items[0].author && <div style={muted}>{g.items[0].author}</div>}
                       </FButton>
-                    </div>
+                    </RowWithX>
                   </PanelSectionRow>
                 ) : (
                   <div key={g.title + g.items[0].file}>
@@ -259,11 +296,11 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
                     </PanelSectionRow>
                     {g.items.map((b) => (
                       <PanelSectionRow key={b.file}>
-                        <div style={{ paddingLeft: 12 }}>
+                        <RowWithX onDelete={() => del(b.file, b.name)} label={t("Видалити білд")}>
                           <FButton style={{ ...btn, textAlign: "left", padding: "6px 10px" }} onClick={() => open(b.file)}>
                             {b.name.split(" - ")[0]}
                           </FButton>
-                        </div>
+                        </RowWithX>
                       </PanelSectionRow>
                     ))}
                   </div>
@@ -323,6 +360,18 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
     refreshDl();
   };
   const open = (file: string) => showModal(<BuildView file={file} onDeleted={reload} />);
+  const delBuild = async (file: string, name: string) => {
+    const r = await deleteBuild(file).catch((e) => ({ ok: false as const, error: String(e) }));
+    if (!r.ok) { err(r); return; }
+    toast(t("Білд видалено"), name);
+    reload();
+  };
+  const delDl = async (path: string, name: string) => {
+    const r = await deleteDownload(path).catch((e) => ({ ok: false as const, error: String(e) }));
+    if (!r.ok) { err(r); return; }
+    toast(t("Файл видалено з Downloads"), name);
+    refreshDl();
+  };
   return (
     <>
       <PanelSectionRow>
@@ -358,18 +407,18 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           <PanelSectionRow>
             <H top={10}>{t("Нове в Downloads")}</H>
           </PanelSectionRow>
-          <PanelSectionRow>
-            <Card>
-              {dl.map((d) => (
-                <div key={d.path} style={{ margin: "2px 0" }}>
+          {dl.map((d) => (
+            <PanelSectionRow key={d.path}>
+              <RowWithX onDelete={() => delDl(d.path, d.name)} label={t("Видалити файл")} indent={0}>
+                <Card style={{ margin: "6px 0 0" }}>
                   {d.kind === "zip" ? "📦" : d.kind === "filter" ? "🔎" : "📜"} {d.name}
                   <span style={muted}>
                     {d.kind === "zip" ? ` · ${stages(d.builds?.length ?? 0)}` : d.kind === "filter" ? t(" · лут-фільтр") : d.class ? ` · ${d.class}` : ""}
                   </span>
-                </div>
-              ))}
-            </Card>
-          </PanelSectionRow>
+                </Card>
+              </RowWithX>
+            </PanelSectionRow>
+          ))}
           <PanelSectionRow>
             <FButton style={{ ...btn, ...primary }} onClick={installAll}>
               {busy ? t("Встановлюю…") : t("Встановити все в гру ({n})", { n: dl.length })}
@@ -414,7 +463,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           <div style={muted}>{t("Ще немає. Відкрий Maxroll вище й натисни в гайді «Download Build File» — плагін сам перенесе білд у гру.")}</div>
         </PanelSectionRow>
       )}
-      <BuildsByClass builds={st.builds} open={open} />
+      <BuildsByClass builds={st.builds} open={open} del={delBuild} />
       <PanelSectionRow>
         <H top={10}>{t("Інше")}</H>
       </PanelSectionRow>
