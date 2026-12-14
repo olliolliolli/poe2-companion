@@ -17,6 +17,7 @@ import bannerUrl from "../assets/banner.jpg";
 import iconUrl from "../assets/icon.jpg";
 import plateUrl from "../assets/plate.jpg";
 import { bindL4, bindR4, unbindL4, unbindR4 } from "./bindings";
+import { keepPlace, rowSel as _rowSel } from "./focus";
 import { useGamepadScroll } from "./scroll";
 import {
   activateFilter, cache, clientState, deleteBuild, deleteDownload, err, getDownloads, getPrices, getStatus, importBuild, importBundle,
@@ -236,17 +237,21 @@ function XButton({ onConfirm, label }: { onConfirm: () => void; label: string })
   );
 }
 
-/** Рядок списку: основна кнопка + ✕ праворуч (навігація геймпадом ліворуч/праворуч). */
-function RowWithX({ children, onDelete, label, indent = 12 }: { children: any; onDelete: () => void; label: string; indent?: number }) {
+/** Рядок списку: основна кнопка + ✕ праворуч (навігація геймпадом ліворуч/праворуч).
+ *  data-p2c-row / data-p2c-group — щоб після видалення поставити фокус на сусіда, а не на верх сторінки. */
+function RowWithX({ children, onDelete, label, indent = 12, rowId, group }:
+  { children: any; onDelete: () => void; label: string; indent?: number; rowId: string; group: string }) {
   return (
-    <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "stretch", gap: 6, paddingLeft: indent, width: "100%" }}>
-      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
-      <XButton onConfirm={onDelete} label={label} />
-    </Focusable>
+    <div data-p2c-row={rowId} data-p2c-group={group} style={{ width: "100%" }}>
+      <Focusable flow-children="horizontal" style={{ display: "flex", alignItems: "stretch", gap: 6, paddingLeft: indent, width: "100%" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
+        <XButton onConfirm={onDelete} label={label} />
+      </Focusable>
+    </div>
   );
 }
 
-function BuildsByClass({ builds, open, del }: { builds: BuildSum[]; open: (file: string) => void; del: (file: string, name: string) => void }) {
+function BuildsByClass({ builds, open, del }: { builds: BuildSum[]; open: (file: string) => void; del: (file: string, name: string, cls: string) => void }) {
   const [, force] = useState(0);
   const classes = new Map<string, BuildSum[]>();
   for (const b of builds) {
@@ -263,6 +268,7 @@ function BuildsByClass({ builds, open, del }: { builds: BuildSum[]; open: (file:
         return (
           <div key={cls}>
             <PanelSectionRow>
+              <div data-p2c-head={cls} style={{ width: "100%" }}>
               <FButton
                 style={{ ...btn, ...(on ? primary : {}), textAlign: "left" }}
                 onClick={() => {
@@ -275,12 +281,13 @@ function BuildsByClass({ builds, open, del }: { builds: BuildSum[]; open: (file:
                 </div>
                 {ascs && <div style={{ ...muted, color: on ? "#f0dcc0" : muted.color }}>{ascs}</div>}
               </FButton>
+              </div>
             </PanelSectionRow>
             {on &&
               groups.map((g) =>
                 g.items.length === 1 ? (
                   <PanelSectionRow key={g.items[0].file}>
-                    <RowWithX onDelete={() => del(g.items[0].file, g.items[0].name)} label={t("Видалити білд")}>
+                    <RowWithX rowId={g.items[0].file} group={cls} onDelete={() => del(g.items[0].file, g.items[0].name, cls)} label={t("Видалити білд")}>
                       <FButton style={{ ...btn, textAlign: "left" }} onClick={() => open(g.items[0].file)}>
                         <div style={{ fontWeight: 600 }}>{g.items[0].name}</div>
                         {g.items[0].author && <div style={muted}>{g.items[0].author}</div>}
@@ -296,7 +303,7 @@ function BuildsByClass({ builds, open, del }: { builds: BuildSum[]; open: (file:
                     </PanelSectionRow>
                     {g.items.map((b) => (
                       <PanelSectionRow key={b.file}>
-                        <RowWithX onDelete={() => del(b.file, b.name)} label={t("Видалити білд")}>
+                        <RowWithX rowId={b.file} group={cls} onDelete={() => del(b.file, b.name, cls)} label={t("Видалити білд")}>
                           <FButton style={{ ...btn, textAlign: "left", padding: "6px 10px" }} onClick={() => open(b.file)}>
                             {b.name.split(" - ")[0]}
                           </FButton>
@@ -327,7 +334,7 @@ const SITES = [
   { name: "poe.ninja", url: "https://poe.ninja/poe2/builds", hint: "персонаж → Export → Build Planner — плагін підхопить файл" },
 ];
 
-function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
+function BuildsTab({ st, reload }: { st: Status; reload: () => void | Promise<unknown> }) {
   const [dl, setDl] = useState<DlItem[]>([]);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -360,17 +367,21 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
     refreshDl();
   };
   const open = (file: string) => showModal(<BuildView file={file} onDeleted={reload} />);
-  const delBuild = async (file: string, name: string) => {
+  const delBuild = async (file: string, name: string, cls: string) => {
+    const restore = keepPlace(file, cls, _rowSel("data-p2c-head", cls));
     const r = await deleteBuild(file).catch((e) => ({ ok: false as const, error: String(e) }));
     if (!r.ok) { err(r); return; }
     toast(t("Білд видалено"), name);
-    reload();
+    await Promise.resolve(reload());
+    window.setTimeout(restore, 60);
   };
   const delDl = async (path: string, name: string) => {
+    const restore = keepPlace(path, "dl");
     const r = await deleteDownload(path).catch((e) => ({ ok: false as const, error: String(e) }));
     if (!r.ok) { err(r); return; }
     toast(t("Файл видалено з Downloads"), name);
-    refreshDl();
+    await refreshDl();
+    window.setTimeout(restore, 60);
   };
   return (
     <>
@@ -409,7 +420,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
           </PanelSectionRow>
           {dl.map((d) => (
             <PanelSectionRow key={d.path}>
-              <RowWithX onDelete={() => delDl(d.path, d.name)} label={t("Видалити файл")} indent={0}>
+              <RowWithX rowId={d.path} group="dl" onDelete={() => delDl(d.path, d.name)} label={t("Видалити файл")} indent={0}>
                 <Card style={{ margin: "6px 0 0" }}>
                   {d.kind === "zip" ? "📦" : d.kind === "filter" ? "🔎" : "📜"} {d.name}
                   <span style={muted}>
