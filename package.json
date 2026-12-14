@@ -1,6 +1,6 @@
 {
   "name": "poe2-companion",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Decky plugin: Path of Exile 2 loot filters, Build Planner builds, campaign log, prices",
   "type": "module",
   "scripts": {
