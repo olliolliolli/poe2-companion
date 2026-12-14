@@ -1,6 +1,7 @@
 // Типи відповідей бекенда (main.py).
 export type Res<T> = ({ ok: true } & T) | { ok: false; error: string };
-export type BuildSum = { file: string; name: string; class?: string; base?: string; author?: string; t?: number; path?: string; link?: string };
+export type BuildSum = { file: string; name: string; class?: string; base?: string; author?: string; t?: number; path?: string; link?: string;
+  lo?: number; hi?: number; stage?: string; gtitle?: string; staged?: boolean };
 export type FilterSt = { name?: string; installed: boolean; tag?: string; latest?: string | null; update?: boolean; strictness?: string; style?: string;
   game?: { selected: string; loaded: string }; custom?: { name: string; t: number };
   running?: boolean; active?: boolean; custom_active?: boolean; reload_needed?: boolean; switched?: string };

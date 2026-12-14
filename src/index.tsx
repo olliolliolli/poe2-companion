@@ -305,7 +305,8 @@ function BuildsByClass({ builds, open, del }: { builds: BuildSum[]; open: (file:
                       <PanelSectionRow key={b.file}>
                         <RowWithX rowId={b.file} group={cls} onDelete={() => del(b.file, b.name, cls)} label={t("Видалити білд")}>
                           <FButton style={{ ...btn, textAlign: "left", padding: "6px 10px" }} onClick={() => open(b.file)}>
-                            {b.name.split(" - ")[0]}
+                            <span style={{ fontWeight: 600 }}>{b.stage || b.name.split(" - ")[0]}</span>
+                            {b.lo != null && <span style={muted}> · {lv([b.lo, b.hi ?? 100])}</span>}
                           </FButton>
                         </RowWithX>
                       </PanelSectionRow>

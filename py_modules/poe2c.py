@@ -624,6 +624,7 @@ def _summary(path, data=None):
         for k in ("author", "creator"):
             if isinstance(data.get(k), str):
                 s["author"] = data[k][:60]
+        s["lo"], s["hi"] = _stage_range(s["name"], data)
     try:
         s["t"] = int(os.path.getmtime(path))
     except OSError:
@@ -669,7 +670,7 @@ def gem_name(gid):
     g = str(gid).rsplit("/", 1)[-1]
     known = _gem_names().get(g)
     if known:
-        return known
+        return re.sub(r"\s*:?\s*\{\d+\}", "", known).strip() or known   # «Spectre: {0}» — шаблон з даних гри
     g = re.sub(r"^(SkillGem|SupportGem|Support|SkillGem_)", "", g)
     g = re.sub(r"^Ascendancy", "", g)
     g = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", g).replace("_", " ").strip()
@@ -1026,11 +1027,61 @@ def import_download(path, docs=None):
     return import_bundle([path], docs)
 
 
+def _stage_range(name, data):
+    """(з якого рівня, до якого або None) для етапу білда.
+    Mobalytics: «Lvl 23-46 - …» → 23..45; «Early Endgame» → з 65, «Endgame» → з 85.
+    Maxroll: «… - Campaign / Early Mapping / Mid / Late» — рівнів у назві нема, беремо найменший явний
+    level_interval скілів етапу (Campaign 1, Early Mapping 60, Mid 80, Late 92)."""
+    m = RE_STAGE.search(name or "")
+    if m:
+        return int(m.group(1)), int(m.group(2)) - 1
+    if re.match(r"(?i)early\s+endgame\b", name or ""):
+        return 65, None
+    if re.search(r"(?i)\bendgame\b", name or ""):
+        return 65, None                             # з 85, якщо в гайді є ще й «Early Endgame» (_group_stages)
+    starts = [_interval(s)[0] for s in (data.get("skills") or []) if isinstance(s, dict) and s.get("level_interval")]
+    return (min(starts) if starts else 1), None
+
+
+def _group_stages(out):
+    """Етапи одного гайду (той самий link) — одна група: назва білда (gtitle), назва етапу як у гайді (stage),
+    діапазон рівнів (hi = початок наступного етапу − 1)."""
+    by = {}
+    for b in out:
+        by.setdefault(b.get("link") or ("name:" + b["name"]), []).append(b)
+    for items in by.values():
+        if any(re.match(r"(?i)early\s+endgame\b", b["name"]) for b in items):
+            for b in items:                         # повний Endgame — після Early Endgame
+                if re.search(r"(?i)\bendgame\b", b["name"]) and not re.match(r"(?i)early\s+endgame\b", b["name"]):
+                    b["lo"] = 85
+        items.sort(key=lambda b: (b.get("lo") or 1, b.get("name", "")))
+        for i, b in enumerate(items):
+            if b.get("hi") is None:
+                b["hi"] = (items[i + 1]["lo"] - 1) if i + 1 < len(items) and items[i + 1].get("lo", 0) > b.get("lo", 0) else 100
+        if len(items) < 2:
+            continue
+        parts = [b["name"].split(" - ") for b in items]
+        if all(len(p) >= 2 for p in parts):
+            first_differs = len({p[0] for p in parts}) > 1
+            last_differs = len({p[-1] for p in parts}) > 1
+            if first_differs and not last_differs or (first_differs and RE_STAGE.search(parts[0][0] or "")):
+                labels, titles = [p[0] for p in parts], [" - ".join(p[1:]) for p in parts]
+            else:
+                labels, titles = [p[-1] for p in parts], [" - ".join(p[:-1]) for p in parts]
+            # найповніша назва (без «...», яким обрізано довгі назви)
+            title = sorted(titles, key=lambda x: (x.endswith("..."), -len(x)))[0]
+            for b, lab in zip(items, labels):
+                b["stage"], b["gtitle"] = lab.strip(), title.strip()
+        for b in items:
+            b["staged"] = True
+    return out
+
+
 def list_builds(docs=None):
     d = builds_dir(docs)
     if not d or not os.path.isdir(d):
         return []
-    out = [_summary(p) for p in glob.glob(os.path.join(d, "*.build"))]
+    out = _group_stages([_summary(p) for p in glob.glob(os.path.join(d, "*.build"))])
     return sorted(out, key=lambda x: (-x.get("t", 0), x.get("name", "")))
 
 
@@ -1196,25 +1247,29 @@ def stage_for(level, docs=None, cls=None):
     cls — клас персонажа з журналу (Witch, Duelist…): білди іншого класу пропускаємо."""
     if not level:
         return None
-    early, best, exact = None, None, None
-    for b in list_builds(docs):
+    mine = []
+    for b in list_builds(docs):                   # свіжіші першими
         base = re.match(r"[A-Za-z]+", b.get("asc") or "")
         if cls and base and base.group(0).lower() != base_class(cls):
             continue
+        mine.append(b)
+    for b in mine:                                # етапи гайдів (Mobalytics «Lvl a-b», Maxroll Campaign/Mid/…)
+        if b.get("staged") and (b.get("lo") or 1) <= level <= (b.get("hi") or 100):
+            return {"name": b.get("name") or "", "file": b["file"], "stage": b.get("stage") or ""}
+    # одиночні білди з етапом у назві (без спільного посилання): «Lvl a-b», «Early Endgame» 65–84 / «Endgame»
+    early = [b for b in mine if re.match(r"(?i)early\s+endgame\b", b.get("name") or "")]
+    full = [b for b in mine if re.search(r"(?i)\bendgame\b", b.get("name") or "") and b not in early]
+    for b in mine:
         n = b.get("name") or ""
         m = RE_STAGE.search(n)
         if m and int(m.group(1)) <= level < int(m.group(2)):
             return {"name": n, "file": b["file"]}
-        if not m and level >= 65:
-            if not early and re.match(r"(?i)early\s+endgame\b", n):
-                early = {"name": n, "file": b["file"]}
-            elif not exact and re.match(r"(?i)endgame\b", n):
-                exact = {"name": n, "file": b["file"]}
-            elif not best and re.search(r"(?i)\bendgame\b", n):
-                best = {"name": n, "file": b["file"]}
-    if early and (level < 85 or not exact):       # «Early Endgame» — на 65–84; з 85 — повний «Endgame», якщо є
-        return early
-    return exact or best
+    if level >= 65:
+        if early and (level < 85 or not full):
+            return {"name": early[0].get("name") or "", "file": early[0]["file"]}
+        if full:
+            return {"name": full[0].get("name") or "", "file": full[0]["file"]}
+    return None
 
 
 def _slot_label(inv_id):
@@ -1291,9 +1346,9 @@ def _series(docs, file):
     me = next((b for b in allb if b["file"] == file), None)
     if not me or not me.get("link"):
         return []
-    lo = _stage_lo(me.get("name"))
+    lo = me.get("lo") or _stage_lo(me.get("name"))
     return [b["file"] for b in allb
-            if b.get("link") == me["link"] and b["file"] != file and _stage_lo(b.get("name")) > lo]
+            if b.get("link") == me["link"] and b["file"] != file and (b.get("lo") or _stage_lo(b.get("name"))) > lo]
 
 
 def _is_default(d):
@@ -1350,10 +1405,10 @@ def build_now(level, cls=None, docs=None, ahead=6):
             seen.add(e["name"])
     sups = {e["name"]: set(e["supports"]) for e in now + soon}
     persist = {}                                   # у скількох наступних етапах автор лишає скіл
+    los = {b["file"]: b.get("lo") for b in list_builds(docs)}
     for f in _series(docs, file):
         d2 = load_json(os.path.join(builds_dir(docs), f), None) or {}
-        m = RE_STAGE.search(os.path.splitext(f)[0])
-        stage_from = int(m.group(1)) if m else (65 if re.search(r"(?i)endgame", f) else None)
+        stage_from = los.get(f)
         for s in d2.get("skills") or []:
             d = s if isinstance(s, dict) else {"id": s}
             if _is_default(d) and not d.get("support_skills"):
@@ -1624,7 +1679,7 @@ def overlay_view(st):
         lines[:0] = ["★ " + b for b in quest_bonus(st.get("zone"))]   # не пропусти постійний бонус — першим рядком
     if st.get("level"):
         lines.append(_t("Рівень {n}", n=st["level"]) + (" " + _t("(останній відомий)") if st.get("level_guess") else "")
-                     + (f" · {st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
+                     + (f" · {st['stage'].get('stage') or st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
     if t and not t.get("approx"):
         for g in (t.get("now") or [])[:5]:
             head = f"{g.get('prio') or '•'}. {g['name']}" if g.get("prio") else f"• {g['name']}"
