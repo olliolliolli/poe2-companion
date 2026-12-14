@@ -235,6 +235,10 @@ const EN: Record<string, string> = {
   "Maxroll — найкращі білди": "Maxroll — best builds",
   "Обери гайд свого класу; у гайді розділ «Build File Export» → «Download Build File». Плагін сам поставить білд у гру": "Pick a guide for your class; in the guide, “Build File Export” section → “Download Build File”. The plugin puts the build into the game itself",
   "Ще немає. Відкрий Maxroll вище й натисни в гайді «Download Build File» — плагін сам перенесе білд у гру.": "Nothing yet. Open Maxroll above and press “Download Build File” in a guide — the plugin moves the build into the game itself.",
+  "Видалити?": "Delete?",
+  "Видалити білд": "Delete build",
+  "Видалити файл": "Delete file",
+  "Файл видалено з Downloads": "File deleted from Downloads",
 };
 
 export default EN;

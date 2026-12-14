@@ -20,6 +20,7 @@ export const importBundle = callable<[string[]], Res<Bundle>>("import_bundle");
 export const markChecked = callable<[string], Res<{}>>("mark_checked");
 export const readBuild = callable<[string], Res<{ summary: BuildSum; plan: Plan }>>("read_build");
 export const deleteBuild = callable<[string], Res<{}>>("delete_build");
+export const deleteDownload = callable<[string], Res<{}>>("delete_download");
 export const clientState = callable<[], Res<Client>>("client_state");
 export const getPrices = callable<[string], Res<Prices>>("prices");
 export const checkUpdate = callable<[], Res<PlugUpd>>("check_update");

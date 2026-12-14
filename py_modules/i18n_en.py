@@ -178,4 +178,5 @@ EN = {
     "пізній ендгейм (80+ рівень)": "late endgame (level 80+)",
     "почались мапи": "maps have started",
     "друга половина кампанії": "second half of the campaign",
+    "файл не в Downloads": "file is not in Downloads",
 }
