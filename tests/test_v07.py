@@ -125,6 +125,22 @@ class ReviewFixes(unittest.TestCase):
         st = P.with_last_char({"char": None, "cls": None, "level": None})
         self.assertEqual((st["char"], st["level"], st.get("level_guess")), ("Olli", 30, True))
 
+    def test_new_character_not_last_known(self):
+        P.with_last_char({"char": "Olli", "cls": "Duelist", "level": 17})
+        lines = ['2026/12/14 14:32:25 1 a [INFO Client 1] Async connecting to fra.login.pathofexile2.com:21267',
+                 '2026/12/14 14:33:17 2 b [DEBUG Client 1] Generating level 1 area "G1_1" with seed 3772261977',
+                 '2026/12/14 14:33:20 3 c [INFO Client 1] : You have entered The Riverbank.']
+        st = P.with_last_char(P.parse_client(lines))
+        self.assertEqual((st["char"], st["cls"], st["level"], st.get("new_char")), (None, None, 1, True))
+        self.assertFalse(st.get("level_guess"))
+
+    def test_other_character_in_low_zone(self):
+        P.with_last_char({"char": "Olli", "cls": "Duelist", "level": 40})
+        st = P.with_last_char({"char": None, "cls": None, "level": None, "area_level": 8, "town": False})
+        self.assertEqual((st["char"], st["level"], st.get("level_guess")), (None, 8, True))
+        st = P.with_last_char({"char": None, "cls": None, "level": None, "area_level": 8, "town": True})
+        self.assertEqual((st["char"], st["level"]), ("Olli", 40))     # місто — не ознака іншого персонажа
+
     def test_unidentified_and_poison(self):
         it = IT.parse_item("Item Class: Waystones\nRarity: Rare\nX\nWaystone (Tier 15)\n--------\nItem Level: 80\n--------\nUnidentified\n")
         self.assertEqual(WS.evaluate(it, MELEE)["verdict"], "ok")

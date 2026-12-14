@@ -1469,7 +1469,11 @@ def with_last_char(st):
             save_json(path, cur)
     elif not st.get("level"):
         k = load_json(path, {}) or {}
-        if k.get("level") and (not st.get("char") or st.get("char") == k.get("char")):
+        al = st.get("area_level") or 0
+        if k.get("level") and not st.get("char") and not st.get("town") and al and al + 10 < k["level"]:
+            # зона набагато нижча за запам'ятований рівень — грає інший персонаж: рівень приблизно за зоною
+            st.update(level=al, level_guess=True, level_zone=True)
+        elif k.get("level") and (not st.get("char") or st.get("char") == k.get("char")):
             st.update(char=st.get("char") or k["char"], cls=st.get("cls") or k.get("cls"), level=k["level"],
                       level_guess=True)
     return st
@@ -1586,6 +1590,10 @@ def parse_client(lines, char=None):
         if m:
             st["area_level"] = int(m.group("lvl"))
             st["town"] = bool(RE_TOWN.search(m.group("area")))
+            if m.group("area") == "G1_1" and not st["char"]:
+                # перша зона кампанії (Riverbank) одразу після входу — щойно створений персонаж 1-го рівня;
+                # ім'я й клас журнал покаже лише на першому підвищенні рівня
+                st.update(level=1, new_char=True)
             continue
         for rz in RE_ZONE:
             m = rz.search(ln)
@@ -1678,7 +1686,9 @@ def overlay_view(st):
     if not st.get("in_map"):
         lines[:0] = ["★ " + b for b in quest_bonus(st.get("zone"))]   # не пропусти постійний бонус — першим рядком
     if st.get("level"):
-        lines.append(_t("Рівень {n}", n=st["level"]) + (" " + _t("(останній відомий)") if st.get("level_guess") else "")
+        lines.append(_t("Рівень {n}", n=st["level"])
+                     + (" " + (_t("(приблизно за зоною)") if st.get("level_zone") else _t("(останній відомий)"))
+                        if st.get("level_guess") else "")
                      + (f" · {st['stage'].get('stage') or st['stage']['name'].split(' - ')[0]}" if st.get("stage") else ""))
     if t and not t.get("approx"):
         for g in (t.get("now") or [])[:5]:

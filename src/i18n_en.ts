@@ -113,6 +113,8 @@ const EN: Record<string, string> = {
   "{n} хв": "{n} min",
   "Трекер білда · рівень {l}": "Build tracker · level {l}",
   " (останній відомий)": " (last known)",
+  " (приблизно за зоною)": " (approx. from zone)",
+  "Новий персонаж, рівень 1 (ім'я й клас з'являться після першого рівня)": "New character, level 1 (name and class appear after the first level-up)",
   "За білдом «{b}»": "For build “{b}”",
   " · без розкладу за рівнями (повний білд)": " · no per-level breakdown (full build)",
   "Геми білда": "Build gems",

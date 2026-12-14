@@ -627,7 +627,7 @@ function NowCard() {
       <PanelSectionRow>
         <Card>
           <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>
-            {c.char ? `${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? t(", рівень {l}", { l: c.level }) : ""}` : t("Персонаж ще невідомий (з'явиться після першого рівня в цій сесії)")}
+            {c.char ? `${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? t(", рівень {l}", { l: c.level }) : ""}` : c.new_char ? t("Новий персонаж, рівень 1 (ім'я й клас з'являться після першого рівня)") : t("Персонаж ще невідомий (з'явиться після першого рівня в цій сесії)")}
           </div>
           {c.zone && (
             <div>
@@ -682,13 +682,13 @@ function NowCard() {
           </Card>
         </PanelSectionRow>
       )}
-      {c.tracker && <TrackerCard t={c.tracker} levelGuess={c.level_guess} />}
+      {c.tracker && <TrackerCard t={c.tracker} levelGuess={c.level_guess} levelZone={c.level_zone} />}
     </>
   );
 }
 
 /** Трекер білда: що потрібно саме зараз і що відкриється найближчими рівнями. */
-function TrackerCard({ t: tk, levelGuess }: { t: Tracker; levelGuess?: boolean }) {
+function TrackerCard({ t: tk, levelGuess, levelZone }: { t: Tracker; levelGuess?: boolean; levelZone?: boolean }) {
   const gem = (g: Gem) => (
     <div key={g.name + g.from + g.to} style={{ marginTop: 3 }}>
       <b>{g.name}</b>
@@ -698,7 +698,7 @@ function TrackerCard({ t: tk, levelGuess }: { t: Tracker; levelGuess?: boolean }
   return (
     <>
       <PanelSectionRow>
-        <H top={10}>{t("Трекер білда · рівень {l}", { l: tk.level })}{levelGuess ? t(" (останній відомий)") : ""}</H>
+        <H top={10}>{t("Трекер білда · рівень {l}", { l: tk.level })}{levelGuess ? (levelZone ? t(" (приблизно за зоною)") : t(" (останній відомий)")) : ""}</H>
       </PanelSectionRow>
       <PanelSectionRow>
         <Card>
