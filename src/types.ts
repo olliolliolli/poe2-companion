@@ -26,7 +26,7 @@ export type Client = {
   filter_hint?: FilterHint | null;
   overlay_on?: boolean;
   found: boolean; running?: boolean; town?: boolean; stage?: { name: string; file: string } | null; tracker?: Tracker | null;
-  guide?: Guide | null; maps?: MapSum | null; level_guess?: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
+  guide?: Guide | null; maps?: MapSum | null; level_guess?: boolean; level_zone?: boolean; new_char?: boolean; zone?: string | null; area_level?: number | null; char?: string | null; cls?: string | null;
   level?: number | null; deaths?: number; whispers?: { t: string | null; who: string; msg: string }[];
 };
 export type Prices = { league: string; primary: string; rates: Record<string, number>; t?: number; lines: { id: string; name: string; value: number; change: number | null }[] };

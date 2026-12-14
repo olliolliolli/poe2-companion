@@ -81,6 +81,7 @@ EN = {
     "смертей: {n}": "deaths: {n}",
     "рівень зони {n}": "area level {n}",
     "(останній відомий)": "(last known)",
+    "(приблизно за зоною)": "(approx. from zone)",
     "найдешевші схожі з миттєвим викупом · {total} у продажу": "cheapest similar with instant buyout · {total} listed",
     "мало даних ({total} у продажу)": "little data ({total} listed)",
     "від {price}": "from {price}",
