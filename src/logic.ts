@@ -66,7 +66,8 @@ export function groupBuilds(list: BuildSum[]) {
       items.length > 1
         ? names.map(rest).filter(Boolean).sort((a, b) => Number(a.endsWith("...")) - Number(b.endsWith("...")) || b.length - a.length)[0] || names[0]
         : names[0];
-    return { title, items: items.sort((a, b) => stageOrder(a.name) - stageOrder(b.name)) };
+    const t2 = items.find((x) => x.gtitle)?.gtitle || title;      // назва гайду від бекенду (етапи Maxroll теж)
+    return { title: t2, items: items.sort((a, b) => (a.lo ?? stageOrder(a.name)) - (b.lo ?? stageOrder(b.name))) };
   });
 }
 
