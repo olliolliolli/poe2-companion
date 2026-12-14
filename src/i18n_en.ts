@@ -185,7 +185,7 @@ const EN: Record<string, string> = {
   "Mobalytics — найкращі білди": "Mobalytics — best builds",
   "Угорі: клас, Starter / End Game, Verified. На сторінці білда — «Download Builds» і, якщо є, «Download Loot Filter Config». Плагін сам поставить усе в гру": "At the top: class, Starter / End Game, Verified. On the build page — “Download Builds” and, if present, “Download Loot Filter Config”. The plugin installs everything into the game by itself",
   "персонаж → Export → Build Planner — плагін підхопить файл": "character → Export → Build Planner — the plugin picks up the file",
-  "лише читати гайд (сайт не дає файлів)": "read the guide only (the site gives no files)",
+  "у гайді: розділ «Build File Export» → «Download Build File» — плагін сам поставить білд у гру": "in a guide: “Build File Export” section → “Download Build File” — the plugin puts the build into the game itself",
   "дрібна": "small",
   "звичайна": "normal",
   "велика": "large",

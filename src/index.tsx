@@ -283,7 +283,7 @@ const SITES = [
     hint: "Угорі: клас, Starter / End Game, Verified. На сторінці білда — «Download Builds» і, якщо є, «Download Loot Filter Config». Плагін сам поставить усе в гру",
   },
   { name: "poe.ninja", url: "https://poe.ninja/poe2/builds", hint: "персонаж → Export → Build Planner — плагін підхопить файл" },
-  { name: "Maxroll", url: "https://maxroll.gg/poe2/build-guides", hint: "лише читати гайд (сайт не дає файлів)" },
+  { name: "Maxroll", url: "https://maxroll.gg/poe2/build-guides", hint: "у гайді: розділ «Build File Export» → «Download Build File» — плагін сам поставить білд у гру" },
 ];
 
 function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
