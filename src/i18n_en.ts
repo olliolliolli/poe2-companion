@@ -79,7 +79,6 @@ const EN: Record<string, string> = {
   "перевірено {n} дн. тому": "checked {n} d ago",
   " — відкриє сторінку білда; якщо там новіша версія, натисни Download, і плагін оновить білд у грі": " — opens the build page; if there is a newer version, press Download and the plugin will update the build in game",
   "Білди в грі ({n})": "Builds in game ({n})",
-  "Ще немає. Відкрий Mobalytics вище й натисни там «Download» — плагін сам перенесе білд у гру.": "None yet. Open Mobalytics above and press “Download” there — the plugin will move the build into the game.",
   "Інше": "Other",
   "Пряме посилання на .build (https://…)": "Direct link to a .build (https://…)",
   "Білд додано в гру": "Build added to game",
@@ -182,10 +181,8 @@ const EN: Record<string, string> = {
   "4 · Дуже строгий": "4 · Very strict",
   "5 · Убер": "5 · Uber",
   "6 · Убер+": "6 · Uber+",
-  "Mobalytics — найкращі білди": "Mobalytics — best builds",
   "Угорі: клас, Starter / End Game, Verified. На сторінці білда — «Download Builds» і, якщо є, «Download Loot Filter Config». Плагін сам поставить усе в гру": "At the top: class, Starter / End Game, Verified. On the build page — “Download Builds” and, if present, “Download Loot Filter Config”. The plugin installs everything into the game by itself",
   "персонаж → Export → Build Planner — плагін підхопить файл": "character → Export → Build Planner — the plugin picks up the file",
-  "у гайді: розділ «Build File Export» → «Download Build File» — плагін сам поставить білд у гру": "in a guide: “Build File Export” section → “Download Build File” — the plugin puts the build into the game itself",
   "дрібна": "small",
   "звичайна": "normal",
   "велика": "large",
@@ -235,6 +232,9 @@ const EN: Record<string, string> = {
   "Встановити {target}": "Install {target}",
   "Лут-фільтр: час підняти строгість": "Loot filter: time to raise strictness",
   "{why}: {cur} → {target}. PoE2 Companion → Фільтр — одна кнопка.": "{why}: {cur} → {target}. PoE2 Companion → Filter — one button.",
+  "Maxroll — найкращі білди": "Maxroll — best builds",
+  "Обери гайд свого класу; у гайді розділ «Build File Export» → «Download Build File». Плагін сам поставить білд у гру": "Pick a guide for your class; in the guide, “Build File Export” section → “Download Build File”. The plugin puts the build into the game itself",
+  "Ще немає. Відкрий Maxroll вище й натисни в гайді «Download Build File» — плагін сам перенесе білд у гру.": "Nothing yet. Open Maxroll above and press “Download Build File” in a guide — the plugin moves the build into the game itself.",
 };
 
 export default EN;

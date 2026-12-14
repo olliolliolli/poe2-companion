@@ -278,12 +278,16 @@ function BuildsByClass({ builds, open }: { builds: BuildSum[]; open: (file: stri
 
 const SITES = [
   {
-    name: "Mobalytics — найкращі білди",
+    name: "Maxroll — найкращі білди",
+    url: "https://maxroll.gg/poe2/build-guides",
+    hint: "Обери гайд свого класу; у гайді розділ «Build File Export» → «Download Build File». Плагін сам поставить білд у гру",
+  },
+  {
+    name: "Mobalytics",
     url: "https://mobalytics.gg/poe-2/builds",
     hint: "Угорі: клас, Starter / End Game, Verified. На сторінці білда — «Download Builds» і, якщо є, «Download Loot Filter Config». Плагін сам поставить усе в гру",
   },
   { name: "poe.ninja", url: "https://poe.ninja/poe2/builds", hint: "персонаж → Export → Build Planner — плагін підхопить файл" },
-  { name: "Maxroll", url: "https://maxroll.gg/poe2/build-guides", hint: "у гайді: розділ «Build File Export» → «Download Build File» — плагін сам поставить білд у гру" },
 ];
 
 function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
@@ -407,7 +411,7 @@ function BuildsTab({ st, reload }: { st: Status; reload: () => void }) {
       </PanelSectionRow>
       {st.builds.length === 0 && (
         <PanelSectionRow>
-          <div style={muted}>{t("Ще немає. Відкрий Mobalytics вище й натисни там «Download» — плагін сам перенесе білд у гру.")}</div>
+          <div style={muted}>{t("Ще немає. Відкрий Maxroll вище й натисни в гайді «Download Build File» — плагін сам перенесе білд у гру.")}</div>
         </PanelSectionRow>
       )}
       <BuildsByClass builds={st.builds} open={open} />
