@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import unittest
@@ -136,10 +137,51 @@ class ReviewFixes(unittest.TestCase):
 
     def test_other_character_in_low_zone(self):
         P.with_last_char({"char": "Olli", "cls": "Duelist", "level": 40})
-        st = P.with_last_char({"char": None, "cls": None, "level": None, "area_level": 8, "town": False})
+        st = P.with_last_char({"char": None, "cls": None, "level": None, "area": "G1_3", "area_level": 8, "town": False})
         self.assertEqual((st["char"], st["level"], st.get("level_guess")), (None, 8, True))
-        st = P.with_last_char({"char": None, "cls": None, "level": None, "area_level": 8, "town": True})
+        st = P.with_last_char({"char": None, "cls": None, "level": None, "area": "G1_3", "area_level": 8, "town": True})
         self.assertEqual((st["char"], st["level"]), ("Olli", 40))     # місто — не ознака іншого персонажа
+
+    def test_endgame_map_keeps_known_level(self):
+        # мапа 74 у персонажа 92 рівня — не «інший персонаж»: лишається 92 (останній відомий)
+        P.with_last_char({"char": "Olli", "cls": "Witch", "level": 92})
+        st = P.with_last_char({"char": None, "cls": None, "level": None, "area": "MapCrypt", "area_level": 74, "town": False})
+        self.assertEqual((st["char"], st["level"], st.get("level_guess"), st.get("level_zone")), ("Olli", 92, True, None))
+
+    def test_login_resets_new_char(self):
+        lines = ['2026/12/14 14:33:17 2 b [DEBUG Client 1] Generating level 1 area "G1_1" with seed 1',
+                 '2026/12/14 15:13:11 3 c [INFO Client 1] Async connecting to fra.login.pathofexile2.com:21267',
+                 '2026/12/14 15:13:30 4 d [DEBUG Client 1] Generating level 30 area "G2_4" with seed 2']
+        st = P.parse_client(lines)
+        self.assertFalse(st["new_char"])
+        self.assertEqual(st["area"], "G2_4")
+
+    def test_new_ascendancy_builds_match(self):
+        data = {"ascendancy": "Sorceress3", "skills": [{"id": "Metadata/Items/Gems/SkillGemFireball", "level_interval": [1, 100]}]}
+        P.save_build(json.dumps(data), "Varashta", self.docs)
+        self.assertTrue(P.class_ok("Sorceress3", "Disciple of Varashta"))
+        self.assertFalse(P.class_ok("Witch1", "Disciple of Varashta"))
+        self.assertTrue(P.class_ok("Witch1", "SomeNewClass"))           # невідомий клас — не відсіюємо
+        self.assertEqual(P.ascendancy_name("Witch3b"), "Abyssal Lich")
+
+    def test_import_keeps_own_build_same_name(self):
+        d = P.builds_dir(self.docs)
+        own = {"name": "Witch", "skills": []}
+        with open(os.path.join(d, "Witch.build"), "w") as f:
+            json.dump(own, f)
+        P.save_build(json.dumps({"name": "Witch", "link": "https://maxroll.gg/x", "skills": [1]}), "Witch", self.docs,
+                     overwrite=True)
+        self.assertEqual(P.load_json(os.path.join(d, "Witch.build"), {}), own)        # власний не перезаписано
+        self.assertTrue(os.path.isfile(os.path.join(d, "Witch (2).build")))
+
+    def test_delete_build_goes_to_trash(self):
+        d = P.builds_dir(self.docs)
+        with open(os.path.join(d, "X.build"), "w") as f:
+            f.write("{}")
+        P.delete_build("X.build", self.docs)
+        self.assertFalse(os.path.exists(os.path.join(d, "X.build")))
+        trash = os.path.join(P.DATA, "trash", "builds")
+        self.assertTrue(any(f.endswith("-X.build") for f in os.listdir(trash)))
 
     def test_unidentified_and_poison(self):
         it = IT.parse_item("Item Class: Waystones\nRarity: Rare\nX\nWaystone (Tier 15)\n--------\nItem Level: 80\n--------\nUnidentified\n")

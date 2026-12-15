@@ -249,7 +249,13 @@ class Plugin:
 
         def _open_log():
             os.makedirs(log_dir, exist_ok=True)
-            return open(os.path.join(log_dir, "overlay.err"), "ab")
+            p = os.path.join(log_dir, "overlay.err")
+            try:
+                if os.path.getsize(p) > 512 * 1024:
+                    os.replace(p, p + ".1")           # одна стара копія — не безкінечний ріст
+            except OSError:
+                pass
+            return open(p, "ab")
 
         err = await _run(_open_log)
         try:
@@ -435,16 +441,25 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.warning(f"сторож R4 (читання): {e!r}")
         finally:
-            if proc.returncode is None:
+            await self._reap(proc)
+            if proc.returncode not in (None, 0, -15):
+                self.key_fails = getattr(self, "key_fails", 0) + 1
+            if proc.returncode is not None:
+                decky.logger.info(f"сторож R4 завершився з кодом {proc.returncode}")
+            if getattr(self, "keyw", None) is proc:
+                self.keyw = None
+
+    @staticmethod
+    async def _reap(proc):
+        """Кінець stdout приходить раніше за код виходу: чекаємо його до 2 с, інакше — зупиняємо."""
+        if proc.returncode is None:
+            try:
+                await asyncio.wait_for(proc.wait(), 2)
+            except asyncio.TimeoutError:
                 try:
                     proc.terminate()
                 except ProcessLookupError:
                     pass
-            else:
-                self.key_fails = getattr(self, "key_fails", 0) + 1
-                decky.logger.info(f"сторож R4 завершився з кодом {proc.returncode}")
-            if getattr(self, "keyw", None) is proc:
-                self.keyw = None
 
     async def _r4_toggle(self):
         now = time.monotonic()
@@ -656,13 +671,10 @@ class Plugin:
         except Exception as e:  # noqa: BLE001
             decky.logger.warning(f"сторож буфера (читання): {e!r}")
         finally:
-            if proc.returncode is None:
-                try:
-                    proc.terminate()             # без сиріт: нечитаний сторож повис би на print
-                except ProcessLookupError:
-                    pass
-            else:
+            await self._reap(proc)               # без сиріт: нечитаний сторож повис би на print
+            if proc.returncode not in (None, 0, -15):
                 self.clip_fails = getattr(self, "clip_fails", 0) + 1
+            if proc.returncode is not None:
                 decky.logger.info(f"сторож буфера завершився з кодом {proc.returncode}")
             if getattr(self, "clip", None) is proc:
                 self.clip = None                 # цикл перезапустить

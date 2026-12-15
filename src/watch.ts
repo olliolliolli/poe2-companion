@@ -67,9 +67,9 @@ export function stageWatch() {
         lastNow = new Set();
       }
       const n = r.stage?.name || "";
-      if (n && lastStage && n !== lastStage)
+      if (n && lastStage && n !== lastStage && !r.level_guess)   // рівень-здогадка — не привід для тосту
         toast(t("Рівень {l}: новий етап білда", { l: r.level }), t("Дерево пасивок → Build Planner → «{n}»", { n }));
-      if (n) lastStage = n;
+      if (n && !r.level_guess) lastStage = n;
       // нова зона кампанії — коротка підказка поверх гри
       const z = r.zone || "";
       const zkey = `${ch || lastChar}|${z}`;

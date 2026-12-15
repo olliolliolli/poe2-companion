@@ -60,7 +60,7 @@ def load_json(path, default=None):
         return default
 
 
-def atomic_write(path, data, mode=0o644):
+def atomic_write(path, data, mode=None):
     """Запис через тимчасовий файл у тій самій теці + os.replace (гра не побачить половину)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".p2c-")
@@ -69,6 +69,11 @@ def atomic_write(path, data, mode=0o644):
             f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
             f.flush()
             os.fsync(f.fileno())
+        if mode is None:
+            try:
+                mode = os.stat(path).st_mode & 0o7777          # права наявного файлу (напр. «лише читання»)
+            except OSError:
+                mode = 0o644
         os.chmod(tmp, mode)
         os.replace(tmp, path)
     except Exception:
@@ -639,7 +644,11 @@ ASCENDANCY = {   # id з таблиці Ascendancy → назва (невідо�
     "Monk2": "Invoker", "Monk3": "Acolyte of Chayula", "Sorceress1": "Stormweaver",
     "Sorceress2": "Chronomancer", "Witch1": "Infernalist", "Witch2": "Blood Mage", "Witch3": "Lich",
     "Druid1": "Oracle", "Druid2": "Shaman", "Duelist1": "Master at Arms",
+    # 1.0 (repoe-fork ascendancies.min.json)
+    "Huntress2": "Spirit Walker", "Monk1": "Martial Artist", "Sorceress3": "Disciple of Varashta",
+    "Duelist2": "Knight", "Shadow1": "Assassin", "Shadow2": "Infiltrator", "Witch3b": "Abyssal Lich",
 }
+BASE_CLASSES = {"warrior", "ranger", "huntress", "mercenary", "monk", "sorceress", "witch", "druid", "duelist", "shadow"}
 
 
 def ascendancy_name(a):
@@ -647,7 +656,7 @@ def ascendancy_name(a):
         return a
     if a in ASCENDANCY:
         return ASCENDANCY[a]
-    m = re.fullmatch(r"([A-Za-z]+?)(\d)", a)
+    m = re.fullmatch(r"([A-Za-z]+?)(\d)[a-z]?", a)
     return _t("{name} · асцендансі {n}", name=m.group(1).capitalize(), n=m.group(2)) if m else a[:1].upper() + a[1:]
 
 
@@ -745,7 +754,7 @@ def delete_download(path):
         raise RuntimeError(_t("файл не в Downloads"))
     if os.path.splitext(p)[1].lower() not in (".build", ".zip", ".filter") or not os.path.isfile(p):
         raise RuntimeError(_t("файл не знайдено в Downloads"))
-    os.remove(p)
+    _to_trash(p, "downloads")
 
 
 def _in_downloads(path):
@@ -1144,8 +1153,7 @@ def save_build(raw, name=None, docs=None, overwrite=False, display=None, site=No
         raw = json.dumps(data, ensure_ascii=False, indent=1)
     path = os.path.join(d, base + ".build")
     i = 2
-    while os.path.exists(path) and (not overwrite or str((load_json(path, {}) or {}).get("link") or "")
-                                     not in ("", str(data.get("link") or ""))):
+    while os.path.exists(path) and (not overwrite or not _same_source(path, data)):
         path = os.path.join(d, f"{base} ({i}).build")
         i += 1
     existed, changed = os.path.isfile(path), True
@@ -1167,6 +1175,28 @@ def import_build_url(url, docs=None):
     return save_build(data, name if name and name.lower() not in ("build", "export", "download") else None, docs)
 
 
+def _same_source(path, data):
+    """Наявний білд — той самий гайд (той самий link) або той самий вміст: можна оновити на місці.
+    Власний білд без посилання з тією самою назвою — ні (буде «(2)»)."""
+    old = load_json(path, {}) or {}
+    ol, nl = str(old.get("link") or ""), str(data.get("link") or "")
+    return bool(ol and ol == nl) or old == data
+
+
+def _to_trash(p, kind, days=30):
+    """Замість безповоротного видалення — у кошик плагіна на 30 днів (~/.config/poe2companion/trash)."""
+    d = os.path.join(DATA, "trash", kind)
+    os.makedirs(d, exist_ok=True)
+    shutil.move(p, os.path.join(d, f"{int(time.time())}-{os.path.basename(p)}"))
+    for f in os.listdir(d):                       # старше 30 днів — геть (час у назві: move зберігає mtime)
+        ts = f.split("-", 1)[0]
+        if ts.isdigit() and time.time() - int(ts) > days * 86400:
+            try:
+                os.remove(os.path.join(d, f))
+            except OSError:
+                pass
+
+
 def delete_build(file, docs=None):
     d = builds_dir(docs)
     if not d:
@@ -1174,7 +1204,7 @@ def delete_build(file, docs=None):
     p = os.path.join(d, os.path.basename(file))
     if not file.endswith(".build") or not os.path.isfile(p):
         raise RuntimeError(_t("білд не знайдено"))
-    os.remove(p)
+    _to_trash(p, "builds")
 
 
 def read_build(file, docs=None):
@@ -1196,6 +1226,7 @@ _P = r"\[[A-Z]+ Client \d+\] "       # префікс рядка — щоб те
 RE_ZONE = [re.compile(_P + r"\[SCENE\] Set Source \[(?P<zone>[^\]]+)\]"),
            re.compile(_P + r": You have entered (?P<zone>.+?)\.\s*$")]
 RE_GEN = re.compile(_P + r'Generating level (?P<lvl>\d+) area "(?P<area>[^"]+)"')
+RE_CAMPAIGN = re.compile(r"^G\d+_")      # зони кампанії (G1_1, G2_5…); мапи, міста, схованки — ні
 RE_LEVEL = re.compile(_P + r": (?P<char>\S+) \((?P<cls>[^)]+)\) is now level (?P<lvl>\d+)")
 RE_DEATH = re.compile(_P + r": (?P<char>\S+) has been slain\.")
 RE_WHISPER = re.compile(_P + r"@From (?:<[^>]*> )?(?P<who>[^:]+): (?P<msg>.*)$")
@@ -1232,6 +1263,18 @@ def client_source(client):
 RE_STAGE = re.compile(r"(?i)\bLvl\s*(\d+)\s*-\s*(\d+)")
 
 
+def class_ok(asc, cls):
+    """Білд (asc «Witch1» / база «Witch») підходить класу з журналу. Невідома назва класу (новий патч) —
+    не відсіюємо: краще показати білд, ніж порожній трекер."""
+    if not cls or not asc:
+        return True
+    bc = base_class(cls)
+    if bc not in BASE_CLASSES:
+        return True
+    m = re.match(r"[A-Za-z]+", asc)
+    return not m or m.group(0).lower() == bc
+
+
 def base_class(cls):
     """«Master at Arms» → «duelist»: у журналі після асцендансі може стояти її назва."""
     c = str(cls or "").lower()
@@ -1249,8 +1292,7 @@ def stage_for(level, docs=None, cls=None):
         return None
     mine = []
     for b in list_builds(docs):                   # свіжіші першими
-        base = re.match(r"[A-Za-z]+", b.get("asc") or "")
-        if cls and base and base.group(0).lower() != base_class(cls):
+        if not class_ok(b.get("asc"), cls):
             continue
         mine.append(b)
     for b in mine:                                # етапи гайдів (Mobalytics «Lvl a-b», Maxroll Campaign/Mid/…)
@@ -1325,8 +1367,7 @@ def _build_for(level, docs, cls):
     else:
         f, staged = None, False
         for b in list_builds(docs):
-            base = (b.get("base") or "").lower()
-            if not cls or not base or base == base_class(cls):
+            if class_ok(b.get("asc") or b.get("base"), cls):
                 f = b["file"]
                 break
     if not f:
@@ -1470,7 +1511,9 @@ def with_last_char(st):
     elif not st.get("level"):
         k = load_json(path, {}) or {}
         al = st.get("area_level") or 0
-        if k.get("level") and not st.get("char") and not st.get("town") and al and al + 10 < k["level"]:
+        # лише кампанія (G1_…): мапа 74 у персонажа 92 рівня — звичайна справа, не «інший персонаж»
+        campaign = bool(RE_CAMPAIGN.match(st.get("area") or "")) and not st.get("town")
+        if k.get("level") and not st.get("char") and campaign and al and al + 10 < k["level"]:
             # зона набагато нижча за запам'ятований рівень — грає інший персонаж: рівень приблизно за зоною
             st.update(level=al, level_guess=True, level_zone=True)
         elif k.get("level") and (not st.get("char") or st.get("char") == k.get("char")):
@@ -1579,16 +1622,18 @@ def session_lines(lines):
 
 def parse_client(lines, char=None):
     """Стан з хвоста журналу: зона, рівень зони, персонаж, рівень, смерті, шепоти."""
-    st = {"zone": None, "area_level": None, "char": None, "cls": None, "level": None,
-          "deaths": 0, "whispers": [], "zone_since": None, "town": False}
+    st = {"zone": None, "area": None, "area_level": None, "char": None, "cls": None, "level": None,
+          "deaths": 0, "whispers": [], "zone_since": None, "town": False, "new_char": False}
     for ln in lines:
         ts = ln[:19] if re.match(r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d", ln) else None
         if RE_LOGIN.search(ln):                 # повернення до входу / інший персонаж
-            st.update(char=None, cls=None, level=None, deaths=0, zone=None, area_level=None, town=False)
+            st.update(char=None, cls=None, level=None, deaths=0, zone=None, area=None, area_level=None,
+                      town=False, new_char=False)
             continue
         m = RE_GEN.search(ln)
         if m:
             st["area_level"] = int(m.group("lvl"))
+            st["area"] = m.group("area")
             st["town"] = bool(RE_TOWN.search(m.group("area")))
             if m.group("area") == "G1_1" and not st["char"]:
                 # перша зона кампанії (Riverbank) одразу після входу — щойно створений персонаж 1-го рівня;
