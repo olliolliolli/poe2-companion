@@ -134,7 +134,16 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
   useEffect(() => {
     readBuild(file).then((r) => (r.ok ? setPlan(r.plan) : err(r)));
   }, [file]);
+  const [armed, setArmed] = useState(false);
+  const tm = useRef(0);
+  useEffect(() => () => window.clearTimeout(tm.current), []);
   const del = async () => {
+    if (!armed) {                                 // одне натискання A не стирає білд
+      setArmed(true);
+      tm.current = window.setTimeout(() => setArmed(false), 3000);
+      return;
+    }
+    window.clearTimeout(tm.current);
     const r = await deleteBuild(file);
     if (!r.ok) { err(r); return; }
     toast(t("Білд видалено"), file);
@@ -193,7 +202,7 @@ function BuildView({ file, closeModal, onDeleted }: { file: string; closeModal?:
                 </FButton>
               )}
               <FButton style={{ ...dark, flex: 1, borderColor: RED_HI }} onClick={del}>
-                {t("Видалити")}
+                {armed ? t("Видалити?") : t("Видалити")}
               </FButton>
               <FButton style={{ ...primary, flex: 1 }} onClick={() => closeModal?.()}>
                 {t("Закрити")}
@@ -618,7 +627,7 @@ function NowCard() {
     return () => window.clearInterval(timer);
   }, [visible]);
   if (!c || !c.found || !c.running) return null;
-  const xp = xpHint(c.level, c.area_level, c.town);
+  const xp = c.level_zone ? null : xpHint(c.level, c.area_level, c.town);
   return (
     <>
       <PanelSectionRow>
@@ -627,7 +636,7 @@ function NowCard() {
       <PanelSectionRow>
         <Card>
           <div style={{ fontFamily: SERIF, fontWeight: 700, color: GOLD }}>
-            {c.char ? `${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? t(", рівень {l}", { l: c.level }) : ""}` : c.new_char ? t("Новий персонаж, рівень 1 (ім'я й клас з'являться після першого рівня)") : t("Персонаж ще невідомий (з'явиться після першого рівня в цій сесії)")}
+            {c.char ? `${c.char}${c.cls ? ` (${c.cls})` : ""}${c.level ? t(", рівень {l}", { l: c.level }) : ""}${c.level_guess ? t(" (останній відомий)") : ""}` : c.new_char ? t("Новий персонаж, рівень 1 (ім'я й клас з'являться після першого рівня)") : t("Персонаж ще невідомий (з'явиться після першого рівня в цій сесії)")}
           </div>
           {c.zone && (
             <div>
